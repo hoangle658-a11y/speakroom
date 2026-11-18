@@ -2,6 +2,7 @@ import { lessons as everydayLessons } from './lessons.js';
 import { hospitalityLessons } from './hospitality.js';
 import { renderListening } from './listening.js';
 import { getGrammarProgress, renderGrammar } from './grammar.js';
+import { renderGrammarExam } from './grammar-exam.js';
 import { openPractice } from './practice.js';
 
 const lessons = [...everydayLessons, ...hospitalityLessons];
@@ -12,6 +13,7 @@ const icons = {
   mic: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/>',
   headphones: '<path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14h3a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2v-4Zm18 0h-3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h1a2 2 0 0 0 2-2v-4Z"/>',
   chart: '<path d="M4 4v15a1 1 0 0 0 1 1h15M9 16v-4m5 4V9m5 7V5"/>',
+  clipboard: '<path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="5" rx="1.5"/><path d="m8 14 2.5 2.5L16 11"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2 5.2-2.2Z"/>',
   sparkle: '<path d="M12 2.5a10 10 0 0 0 9.5 9.5 10 10 0 0 0-9.5 9.5A10 10 0 0 0 2.5 12 10 10 0 0 0 12 2.5Z"/>',
   flame: '<path d="M12 22c-4.4 0-7-2.9-7-6.3 0-3 1.7-4.9 3.2-6.7.1 2.3 1.3 3.1 1.3 3.1C12.8 8.8 13.6 5 13 2c4 3 6 7.3 6 11.2C19 18.3 16.2 22 12 22Z"/><path d="M9.3 19.4c-.2-1.8.5-2.6 2.7-4.8 1.8 1.1 2.7 3.1 2.7 4.8"/>',
@@ -40,7 +42,7 @@ for (const element of document.querySelectorAll('[data-icon]')) {
 
 const main = document.getElementById('main');
 const storageKey = 'speakroom-progress-v1';
-const views = ['chat', 'voice', 'listen', 'grammar', 'progress'];
+const views = ['chat', 'voice', 'listen', 'grammar', 'exam', 'progress'];
 const levels = {chat: 'beginner', voice: 'beginner'};
 const tracks = {chat: 'everyday', voice: 'everyday'};
 const swatches = ['peach', 'yellow', 'blue', 'green', 'violet', 'pink'];
@@ -191,6 +193,7 @@ function route(scroll = false) {
   main.onclick = null;
   if (view === 'listen') cleanupView = renderListening(main);
   else if (view === 'grammar') cleanupView = renderGrammar(main);
+  else if (view === 'exam') cleanupView = renderGrammarExam(main);
   else if (view === 'progress') renderProgress();
   else renderPractice(view);
   if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });

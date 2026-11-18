@@ -33,7 +33,7 @@ export function getGrammarProgress() {
   };
 }
 
-function escapeHtml(value) {
+export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[character]);
@@ -163,7 +163,7 @@ function topicMarkup(topic) {
   </div>`;
 }
 
-function normalizeAnswer(value) {
+export function normalizeAnswer(value) {
   return String(value ?? '').normalize('NFKC').replace(/[‘’]/g, "'").trim()
     .replace(/\s+/g, ' ').replace(/[.!?]+$/, '').trimEnd().toLowerCase();
 }

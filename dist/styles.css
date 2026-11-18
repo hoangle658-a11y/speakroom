@@ -152,8 +152,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid #608d46; outline-offs
   .brand { font-size: 19px; padding-left: 3px; }
   .brand small { font-size: 7px; }
   .sidebar-tip, .nav p, .topbar { display: none; }
-  .nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
-  .nav a { justify-content: center; flex-direction: column; gap: 4px; min-height: 48px; font-size: 10px; padding: 4px 1px; }
+  .nav { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
+  .nav a { justify-content: center; flex-direction: column; gap: 4px; min-height: 48px; font-size: 10px; text-align: center; line-height: 1.25; padding: 4px 1px; }
   .nav a i svg { width: 16px; height: 16px; }
   .content { padding: 23px 14px 32px; }
   .welcome { margin-bottom: 18px; }
