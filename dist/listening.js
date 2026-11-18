@@ -12,6 +12,11 @@ const originals = [
     description: 'Nghe cách hỏi giờ tàu chạy, tìm sân ga và mua vé.',
     question: 'Tàu khởi hành lúc mấy giờ và ở sân ga nào?',
     solution: 'The train leaves at ten fifteen from platform two. / Tàu khởi hành lúc 10 giờ 15 ở sân ga số 2.',
+    criteria: [
+      /\b(?:10\s*(?::|h|gio)?\s*15|10\s+gio\s+muoi\s+(?:lam|nam)|muoi\s+(?:gio\s+)?(?:15|muoi\s+(?:lam|nam))|ten\s+(?:fifteen|15)|(?:a\s+)?quarter\s+past\s+(?:ten|10))\b/,
+      /\b(?:(?:platform\s+(?:number\s+)?|(?:san\s+)?ga\s+(?:(?:so|thu)\s+)?|and\s+|va\s+)(?:two|hai|2)|(?:two|hai|2)\s+(?:platform|san\s+ga)|(?:10\s*h\s*15|15|fifteen|lam)\s+(?:two|hai|2)$)\b/,
+    ],
+    listenHint: 'Để ý giờ tàu ở đầu đoạn và số ngay sau từ “platform”.',
     lines: [
       ['Mia', 'Hi! When’s the next train to Brighton?', 'Chào anh! Chuyến tàu tiếp theo đến Brighton chạy lúc mấy giờ?'],
       ['Ben', 'At ten fifteen. You still have about twenty minutes.', 'Lúc 10 giờ 15. Chị vẫn còn khoảng hai mươi phút.'],
@@ -27,6 +32,8 @@ const originals = [
     description: 'Tập nghe lời mời đi ăn và cách hẹn giờ gặp.',
     question: 'Hai người hẹn gặp ở đâu?',
     solution: 'They’ll meet by the front door. / Họ sẽ gặp nhau ở cửa chính.',
+    criteria: [/\b(?:(?:front|main)\s+(?:door|entrance)|(?:cua|loi vao|cong)\s+(?:chinh|truoc))\b/],
+    listenHint: 'Chỗ hẹn nằm ở câu nói bắt đầu bằng “See you”.',
     lines: [
       ['Mia', 'Hey, want to grab lunch?', 'Này, đi ăn trưa không?'],
       ['Ben', 'Absolutely. I’m starving. How about that taco place?', 'Đi chứ. Tớ đói lắm rồi. Thử quán taco kia nhé?'],
@@ -42,6 +49,8 @@ const originals = [
     description: 'Nghe cách xin lỗi, hỏi thăm và đề nghị giúp đỡ.',
     question: 'Chiếc áo bị bẩn vì đồ uống gì?',
     solution: 'Ben spilled his coffee. / Ben làm đổ cà phê của mình.',
+    criteria: [/\b(?:coffee|ca\s*phe|ca\s*fe|cafe)\b/],
+    listenHint: 'Nghe Ben kể chuyện gì vừa xảy ra với áo của cậu ấy.',
     lines: [
       ['Mia', 'Oh no! Are you okay?', 'Ôi trời! Cậu có sao không?'],
       ['Ben', 'Yeah, I’m fine. My coffee just spilled all over my shirt.', 'Tớ ổn. Chỉ là cà phê đổ hết lên áo tớ rồi.'],
@@ -57,6 +66,8 @@ const originals = [
     description: 'Một mẩu chuyện về chú mèo ghé thăm vào ngày mưa.',
     question: 'Tại sao Maya đặt một chiếc khăn cạnh cửa?',
     solution: 'The cat was wet, so Maya put out a towel for it. / Chú mèo bị ướt nên Maya đặt khăn cho nó.',
+    criteria: [/\b(?:wet|soaked|raining|rain|dry\s+(?:off|out|the\s+cat|it)|uot|mua|(?:lau|tham|lam)\s+(?:cho\s+)?(?:kho|nuoc))\b/],
+    listenHint: 'Để ý thời tiết lúc chú mèo đang ngồi ngoài cửa.',
     lines: [
       ['', 'On Sunday morning, Maya heard a soft sound at the door.', 'Sáng Chủ nhật, Maya nghe tiếng động khe khẽ ở cửa.'],
       ['', 'A small black cat was sitting outside in the rain.', 'Một chú mèo đen bé xíu đang ngồi ngoài trời mưa.'],
@@ -71,6 +82,8 @@ const originals = [
     description: 'Theo chân Alex tìm cuốn sách và nghe các cụm chỉ vị trí.',
     question: 'Cuối cùng Alex tìm thấy cuốn sách ở đâu?',
     solution: 'It was on the bookshelf, right where he left it. / Nó ở trên giá sách, đúng chỗ cậu đã để.',
+    criteria: [/\b(?:book\s*shelf|bookcase|shelf|(?:gia|ke|tu)\s+(?:de\s+)?sach)\b/],
+    listenHint: 'Em gái Alex nhắc tới một chỗ cậu chưa tìm.',
     lines: [
       ['', 'Alex was late for school, and he couldn’t find his English book.', 'Alex sắp muộn học mà vẫn chưa tìm thấy sách tiếng Anh.'],
       ['', 'He looked under the bed, behind the sofa, and inside his backpack.', 'Cậu tìm dưới giường, sau ghế sofa và trong ba lô.'],
@@ -85,6 +98,8 @@ const originals = [
     description: 'Một chuyện nhỏ về việc nhờ giúp đỡ khi kế hoạch thay đổi.',
     question: 'Jules về nhà bằng cách nào?',
     solution: 'Jules shared a taxi with the other traveler. / Jules đi chung taxi với người khách còn lại.',
+    criteria: [/\b(?:taxi|cab|taxicab|ta\s*xi)\b/],
+    listenHint: 'Nghe cụm từ ngay sau “They split”.',
     lines: [
       ['', 'By the time Jules reached the station, the last train had already pulled away.', 'Khi Jules đến nhà ga thì chuyến tàu cuối cùng đã rời ga.'],
       ['', 'The ticket office was shut, and the only other traveler was pacing up and down the platform.', 'Quầy vé đã đóng cửa, còn vị khách duy nhất khác đang đi tới đi lui trên sân ga.'],
@@ -108,6 +123,11 @@ const films = [
     media: 'https://archive.org/download/Sintel/sintel-2048-stereo_512kb.mp4',
     captions: './captions/sintel.vtt',
     license: ccBy3,
+    question: 'Khi chúc ngủ ngon, Sintel gọi chú rồng bằng tên gì?',
+    solution: 'She calls the dragon Scales. / Cô gọi chú rồng là Scales.',
+    criteria: [/\b(?:scales?|skales?)\b/],
+    listenHint: 'Nghe tên riêng sau câu “Good night”.',
+    cue: { seconds: 226, label: '3:46' },
   },
   {
     id: 'tears-of-steel', category: 'film', level: 'Nâng cao', theme: 'slate',
@@ -119,6 +139,11 @@ const films = [
     media: 'https://media.xiph.org/mango/tears_of_steel_1080p.webm',
     captions: './captions/tears-of-steel.vtt',
     license: ccBy3,
+    question: 'Barley báo rằng nhóm còn khoảng bao nhiêu phút?',
+    solution: 'They have about ten minutes. / Họ còn khoảng mười phút.',
+    criteria: [/\b(?:ten|muoi|10)\b/],
+    listenHint: 'Nghe con số trong câu trả lời ngay sau “How’s it looking, Barley?”',
+    cue: { seconds: 196, label: '3:16' },
   },
 ];
 const library = [...originals, ...films];
@@ -165,6 +190,55 @@ function escapeAttribute(text) {
   return text.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 }
 
+function quiz(item) {
+  const [english, vietnamese] = item.solution.split(' / ');
+  return `<section class="listen-quiz" aria-labelledby="listen-quiz-heading">
+    <h3 id="listen-quiz-heading">Kiểm tra nghe hiểu</h3>
+    ${item.cue ? `<button type="button" class="listen-quiz-cue">${icon('play', 14)} Nghe từ ${item.cue.label}</button>` : ''}
+    <form class="listen-quiz-form" novalidate>
+      <label for="listen-quiz-answer">${item.question}</label>
+      <textarea id="listen-quiz-answer" rows="2" maxlength="300" placeholder="Trả lời bằng tiếng Anh hoặc tiếng Việt…" required></textarea>
+      <button type="submit" class="listen-quiz-submit">Kiểm tra câu trả lời</button>
+      <p class="listen-quiz-feedback" role="status"></p>
+    </form>
+    <details><summary>Xem đáp án mẫu</summary>
+      <p lang="en" data-translate data-translation="${escapeAttribute(vietnamese)}">${english}</p>
+      <p>${vietnamese}</p>
+    </details>
+  </section>`;
+}
+
+function normalizeAnswer(text) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd')
+    .replace(/[^a-z\d\s:]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function setupQuiz(modal, item) {
+  const form = modal.querySelector('.listen-quiz-form');
+  const answer = form.querySelector('textarea');
+  const feedback = form.querySelector('.listen-quiz-feedback');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const normalized = normalizeAnswer(answer.value);
+    if (!normalized) {
+      feedback.dataset.state = 'hint';
+      feedback.textContent = 'Bạn thử nhập một câu trả lời trước nhé.';
+      answer.focus();
+      return;
+    }
+    const matches = item.criteria.filter((criterion) => criterion.test(normalized)).length;
+    feedback.dataset.state = matches === item.criteria.length ? 'success' : 'hint';
+    if (matches === item.criteria.length) {
+      feedback.textContent = 'Đúng ý rồi! Bạn có thể mở đáp án mẫu rồi thử nói lại thành một câu hoàn chỉnh.';
+    } else if (matches) {
+      feedback.textContent = `Bạn nghe được một phần rồi! ${item.listenHint}`;
+    } else {
+      feedback.textContent = `Thử nghe thêm một lần nhé. ${item.listenHint}`;
+    }
+  });
+  answer.addEventListener('input', () => { feedback.textContent = ''; });
+}
+
 function openItem(item) {
   const category = categoryFor(item);
   const modal = document.createElement('dialog');
@@ -189,10 +263,10 @@ function openItem(item) {
       </div>` : ''}
       ${item.watch ? `<a class="listen-watch" href="${item.watch}" target="_blank" rel="noopener noreferrer">${icon('external', 15)} Xem trên trang chính thức</a>` : ''}
       <p class="listen-error" role="status" hidden></p>
-      ${item.question ? `<section class="listen-quiz"><h3>Nghe rồi đoán</h3><p>${item.question}</p><details><summary>Xem đáp án</summary><p>${item.solution}</p></details></section>` : ''}
+      ${item.question ? quiz(item) : ''}
       ${item.lines ? `<details class="listen-transcript"><summary>Lời thoại và bản dịch</summary><ol>${item.lines.map(([speaker, english, translated]) => `<li>${speaker ? `<strong>${speaker}</strong>` : ''}<div><p lang="en" data-translate data-translation="${escapeAttribute(translated)}">${english}</p><p>${translated}</p></div></li>`).join('')}</ol></details>` : ''}
       <footer class="listen-credit">
-        <span>${item.credit}${item.lines ? ' · Giọng đọc tổng hợp Anh–Mỹ' : ''}</span>
+        <span>${item.credit}${item.lines ? ' · Giọng đọc AI Anh–Mỹ (Kokoro)' : ''}</span>
         ${item.source ? `<a href="${item.source}" target="_blank" rel="noopener noreferrer">Nguồn gốc ${icon('external', 13)}</a>` : ''}
         ${item.license ? `<a href="${item.license.url}" target="_blank" rel="noopener noreferrer">${item.license.name} ${icon('external', 13)}</a>` : ''}
       </footer>
@@ -225,6 +299,11 @@ function openItem(item) {
     player.currentTime = 0;
     player.play().catch(showPlaybackError);
   });
+  modal.querySelector('.listen-quiz-cue')?.addEventListener('click', () => {
+    player.currentTime = item.cue.seconds;
+    player.play().catch(showPlaybackError);
+  });
+  if (item.question) setupQuiz(modal, item);
   modal.showModal();
 }
 

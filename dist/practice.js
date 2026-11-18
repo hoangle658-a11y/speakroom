@@ -1,4 +1,6 @@
-(() => {
+import { voiceClips } from './voice-clips.js';
+
+export const openPractice = (() => {
   const icons = {
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     arrow: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
@@ -111,7 +113,7 @@
               <div class="spr-avatar" aria-hidden="true">${partnerInitial}</div>
               <div class="spr-partner">
                 <strong>${escapeHtml(lesson.partner)}</strong>
-                <span>Bạn hội thoại</span>
+                <span>Bạn hội thoại · Giọng AI Anh–Mỹ</span>
               </div>
               <span class="spr-turn-count"></span>
             </header>
@@ -133,6 +135,9 @@
     const count = dialog.querySelector('[data-count]');
     const turnCount = dialog.querySelector('.spr-turn-count');
     const close = dialog.querySelector('.spr-close');
+    const audio = new Audio();
+    const reactionAudio = new WeakMap();
+    const clips = voiceClips[lesson.id];
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const voiceReady = SpeechRecognition
       ? 'Đến lượt bạn. Nhấn micro và trả lời bằng tiếng Anh.'
@@ -311,9 +316,10 @@
 
     function stopSpeaking() {
       if (!playback) return;
-      playback.restoreStatus();
+      const current = playback;
       playback = null;
-      window.speechSynthesis.cancel();
+      current.cancel();
+      current.restoreStatus();
     }
 
     function audioNotice(button, message) {
@@ -326,17 +332,10 @@
       holder.after(notice);
     }
 
-    function speak(sentence, button, afterSpeech) {
+    function speak(line, button, afterSpeech) {
       if (listening) stopMic();
       stopSpeaking();
-      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-        audioNotice(button, 'Trình duyệt chưa hỗ trợ phát âm thanh.');
-        afterSpeech?.();
-        return;
-      }
-      const voiceLine = new SpeechSynthesisUtterance(sentence);
-      voiceLine.lang = 'en-US';
-      voiceLine.rate = lesson.level === 'beginner' ? 0.83 : 0.94;
+      const sentences = Array.isArray(line) ? line : [line];
       const speakingStatus = footer.querySelector('.spr-live-status');
       const originalStatus = speakingStatus?.textContent;
       if (speakingStatus) speakingStatus.textContent = `${partnerName} đang nói…`;
@@ -344,9 +343,10 @@
         button.classList.remove('spr-playing');
         if (speakingStatus) speakingStatus.textContent = originalStatus;
       };
-      const currentPlayback = { voiceLine, restoreStatus };
+      const currentPlayback = { restoreStatus, cancel: () => {} };
       playback = currentPlayback;
       button.classList.add('spr-playing');
+
       function finish(error) {
         if (playback !== currentPlayback) return;
         playback = null;
@@ -354,13 +354,57 @@
         if (error) audioNotice(button, 'Chưa phát được âm thanh. Bạn có thể đọc câu trên.');
         afterSpeech?.();
       }
-      voiceLine.onend = () => finish(false);
-      voiceLine.onerror = () => finish(true);
-      try {
-        window.speechSynthesis.speak(voiceLine);
-      } catch {
-        finish(true);
+
+      function playNext(index) {
+        if (playback !== currentPlayback) return;
+        if (index === sentences.length) {
+          finish(false);
+          return;
+        }
+        const sentence = sentences[index];
+        const next = () => playNext(index + 1);
+        const browserSpeech = () => {
+          if (playback !== currentPlayback) return;
+          const synth = window.speechSynthesis;
+          if (!synth || !window.SpeechSynthesisUtterance) {
+            finish(true);
+            return;
+          }
+          const utterance = new SpeechSynthesisUtterance(sentence);
+          utterance.lang = 'en-US';
+          utterance.rate = lesson.level === 'beginner' ? 0.9 : 0.98;
+          currentPlayback.cancel = () => synth.cancel();
+          utterance.onend = next;
+          utterance.onerror = () => finish(true);
+          try { synth.speak(utterance); } catch { finish(true); }
+        };
+        const clip = clips?.[sentence];
+        if (!clip) {
+          browserSpeech();
+          return;
+        }
+        const clearMediaEvents = () => {
+          audio.onended = null;
+          audio.onerror = null;
+        };
+        currentPlayback.cancel = () => {
+          clearMediaEvents();
+          audio.pause();
+        };
+        audio.onended = () => {
+          clearMediaEvents();
+          next();
+        };
+        const recover = () => {
+          if (playback !== currentPlayback || audio.onerror !== recover) return;
+          currentPlayback.cancel();
+          browserSpeech();
+        };
+        audio.onerror = recover;
+        audio.src = new URL('./voice/' + clip, import.meta.url).href;
+        audio.play().catch(recover);
       }
+      playNext(0);
     }
 
     function toggle(button, panel) {
@@ -405,7 +449,9 @@
       turnArticle.append(response);
       if (!feedback.aside) turnArticle.querySelector('.spr-use-sample').hidden = true;
       scroll.scrollTop = scroll.scrollHeight;
-      return response.querySelector('[data-action="listen-reaction"]');
+      const listen = response.querySelector('[data-action="listen-reaction"]');
+      reactionAudio.set(listen, feedback.repeat ? [feedback.en, turn.prompt] : [feedback.en]);
+      return listen;
     }
 
     function renderNext(matched) {
@@ -433,7 +479,7 @@
       const listen = showFeedback(feed.lastElementChild, reply);
       if (feedback.aside) {
         input.value = '';
-        if (voiceMode) speak(feedback.repeat ? `${feedback.en} ${turn.prompt}` : feedback.en, listen);
+        if (voiceMode) speak(reactionAudio.get(listen), listen);
         else input.focus({ preventScroll: true });
         return;
       }
@@ -492,7 +538,7 @@
           speak(turn.answer, button);
           break;
         case 'listen-reaction':
-          speak(button.closest('.spr-prompt-content').querySelector('.spr-prompt').textContent, button);
+          speak(reactionAudio.get(button), button);
           break;
         case 'translate': {
           const message = button.closest('.spr-prompt-content');
@@ -576,6 +622,8 @@
     dialog.addEventListener('close', () => {
       stopMic();
       stopSpeaking();
+      audio.removeAttribute('src');
+      audio.load();
       dialog.remove();
       if (trigger?.isConnected && !document.querySelector('.spr-dialog[open]')) trigger.focus({ preventScroll: true });
     }, { once: true });
@@ -586,5 +634,5 @@
     close.focus({ preventScroll: true });
   }
 
-  window.Practice = { open };
+  return open;
 })();

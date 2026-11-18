@@ -1,4 +1,5 @@
 import { lessons } from './lessons.js';
+import { hospitalityLessons } from './hospitality.js';
 import { sourceGlosses } from './source-glosses.js';
 
 // Each entry is the meaning used in the lessons, followed by its dictionary headword.
@@ -714,7 +715,7 @@ const stopwords = new Set(("a an the i me my you your him his her their they our
   + "to from that this by on at as of for in and or with will would could may should can have has had not do did does "
   + "what who how which any but so if i'm i'd i'll you're it's that's let's don't where's here's").split(' '));
 
-const lessonsById = new Map(lessons.map((lesson) => [lesson.id, lesson]));
+const lessonsById = new Map([...lessons, ...hospitalityLessons].map((lesson) => [lesson.id, lesson]));
 
 function containsWords(sentence, fragment) {
   return (' ' + sentence + ' ').includes(' ' + fragment + ' ');

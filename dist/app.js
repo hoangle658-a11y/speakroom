@@ -1,5 +1,10 @@
-import { lessons } from './lessons.js';
+import { lessons as everydayLessons } from './lessons.js';
+import { hospitalityLessons } from './hospitality.js';
 import { renderListening } from './listening.js';
+import { getGrammarProgress, renderGrammar } from './grammar.js';
+import { openPractice } from './practice.js';
+
+const lessons = [...everydayLessons, ...hospitalityLessons];
 
 const icons = {
   brand: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="currentColor" stroke="none"/><path d="M8 11h.01m4 0h.01m4 0h.01" stroke="#193b2e" stroke-width="2.2"/>',
@@ -35,10 +40,11 @@ for (const element of document.querySelectorAll('[data-icon]')) {
 
 const main = document.getElementById('main');
 const storageKey = 'speakroom-progress-v1';
-const views = ['chat', 'voice', 'listen', 'progress'];
+const views = ['chat', 'voice', 'listen', 'grammar', 'progress'];
 const levels = {chat: 'beginner', voice: 'beginner'};
+const tracks = {chat: 'everyday', voice: 'everyday'};
 const swatches = ['peach', 'yellow', 'blue', 'green', 'violet', 'pink'];
-let cleanupListening;
+let cleanupView;
 let progress = { completed: {}, days: [] };
 
 try {
@@ -82,8 +88,12 @@ function complete(lesson, mode) {
 }
 
 function nextBeginner(mode) {
-  return lessons.find(lesson => lesson.level === 'beginner' && !progress.completed[mode + ':' + lesson.id]) ||
-    lessons.find(lesson => lesson.level === 'beginner');
+  const starters = lessons.filter(lesson => lesson.level === 'beginner' && belongsToTrack(lesson, mode));
+  return starters.find(lesson => !progress.completed[mode + ':' + lesson.id]) || starters[0];
+}
+
+function belongsToTrack(lesson, mode) {
+  return (lesson.track || 'everyday') === tracks[mode];
 }
 
 function cardMarkup(lesson, index, mode) {
@@ -97,20 +107,25 @@ function cardMarkup(lesson, index, mode) {
     (done ? '<span class="card-complete">' + icon('check', 14) + ' Đã học</span>' : '') + '</span></button>';
 }
 
-function setLevel(mode, level) {
-  levels[mode] = level;
+function updateTopics(mode) {
   for (const button of main.querySelectorAll('[data-level]')) {
-    const active = button.dataset.level === level;
-    button.setAttribute('aria-pressed', String(active));
+    button.setAttribute('aria-pressed', String(button.dataset.level === levels[mode]));
   }
-  const options = lessons.filter(lesson => lesson.level === level);
+  for (const button of main.querySelectorAll('[data-track]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.track === tracks[mode]));
+  }
+  const options = lessons.filter(lesson => lesson.level === levels[mode] && belongsToTrack(lesson, mode));
   main.querySelector('.lesson-count').textContent = options.length + ' tình huống';
+  main.querySelector('.topic-description').textContent = tracks[mode] === 'hospitality'
+    ? 'Nhập vai nhân viên để đón khách mới, phục vụ tại bàn và hỗ trợ khách lưu trú dài ngày.'
+    : 'Chọn một chủ đề gần gũi và thử nhập vai.';
+  main.querySelector('.hero-button').dataset.lesson = nextBeginner(mode).id;
   main.querySelector('.lesson-grid').innerHTML = options.map((lesson, index) => cardMarkup(lesson, index, mode)).join('');
 }
 
 function start(id, mode) {
   const lesson = lessons.find(item => item.id === id);
-  if (lesson) window.Practice?.open(lesson, () => complete(lesson, mode), { mode });
+  if (lesson) openPractice(lesson, () => complete(lesson, mode), { mode });
 }
 
 function renderPractice(mode) {
@@ -126,14 +141,20 @@ function renderPractice(mode) {
     '<button type="button" class="hero-button" data-lesson="' + next.id + '">' +
     (voice ? 'Bắt đầu luyện nói' : 'Bắt đầu luyện chat') + icon('arrow', 19) + '</button></div></section>' +
     '<section class="topics" aria-labelledby="topics-title"><div class="topics-header"><div><div class="section-title"><h2 id="topics-title">Chọn tình huống</h2><span class="lesson-count"></span></div>' +
-    '<p>Chọn một chủ đề gần gũi và thử nhập vai.</p></div>' +
+    '<p class="topic-description"></p></div>' +
     '<div class="segmented" role="group" aria-label="Trình độ"><button type="button" data-level="beginner">Cơ bản</button><button type="button" data-level="advanced">Nâng cao</button></div></div>' +
+    '<div class="track-selector" role="group" aria-label="Nhóm tình huống">' +
+    '<button type="button" data-track="everyday">' + icon('chat', 16) + ' Giao tiếp hằng ngày</button>' +
+    '<button type="button" data-track="hospitality">' + icon('briefcase', 16) + ' Nhà hàng &amp; khách sạn</button></div>' +
     '<div class="lesson-grid"></div></section>';
-  setLevel(mode, levels[mode]);
+  updateTopics(mode);
   main.onclick = event => {
     const levelButton = event.target.closest('[data-level]');
+    const trackButton = event.target.closest('[data-track]');
     const lessonButton = event.target.closest('[data-lesson]');
-    if (levelButton) setLevel(mode, levelButton.dataset.level);
+    if (levelButton) levels[mode] = levelButton.dataset.level;
+    if (trackButton) tracks[mode] = trackButton.dataset.track;
+    if (levelButton || trackButton) updateTopics(mode);
     if (lessonButton) start(lessonButton.dataset.lesson, mode);
   };
 }
@@ -141,6 +162,7 @@ function renderPractice(mode) {
 function renderProgress() {
   const modes = [{id: 'chat', label: 'Luyện chat', icon: 'chat'}, {id: 'voice', label: 'Luyện nói', icon: 'mic'}];
   const total = Object.keys(progress.completed).length;
+  const grammar = getGrammarProgress();
   main.innerHTML = '<section class="welcome"><h1>Tiến độ của bạn</h1><p>Xem lại các tình huống bạn đã luyện trên trình duyệt này.</p></section>' +
     '<div class="progress-grid">' +
     '<div class="progress-stat"><span class="tile-icon yellow">' + icon('flame', 25) + '</span><strong>' + streak() + '</strong><span>Ngày học liên tiếp</span></div>' +
@@ -151,21 +173,24 @@ function renderProgress() {
       return '<section class="progress-list"><h2>' + icon(mode.icon, 22) + ' ' + mode.label + '</h2>' +
         (done.length ? '<ul>' + done.map(lesson => '<li>' + icon('check', 16) + ' ' + lesson.title + '</li>').join('') + '</ul>' : '<p>Bạn chưa hoàn thành bài nào ở khu này.</p>') +
         '<a href="#' + mode.id + '">Mở khu luyện tập ' + icon('arrow', 17) + '</a></section>';
-    }).join('') + '</div>';
+    }).join('') + '<section class="progress-list"><h2>' + icon('book', 22) + ' Ngữ pháp</h2>' +
+    '<p>' + grammar.completed + '/' + grammar.total + ' chủ điểm đã hoàn thành</p>' +
+    '<a href="#grammar">Mở khu ngữ pháp ' + icon('arrow', 17) + '</a></section></div>';
 }
 
 function route(scroll = false) {
   const requested = location.hash.slice(1);
   if (requested === 'main') return;
   const view = views.includes(requested) ? requested : 'chat';
-  if (typeof cleanupListening === 'function') cleanupListening();
-  cleanupListening = null;
+  if (typeof cleanupView === 'function') cleanupView();
+  cleanupView = null;
   for (const link of document.querySelectorAll('[data-view]')) {
     if (link.dataset.view === view) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   main.onclick = null;
-  if (view === 'listen') cleanupListening = renderListening(main);
+  if (view === 'listen') cleanupView = renderListening(main);
+  else if (view === 'grammar') cleanupView = renderGrammar(main);
   else if (view === 'progress') renderProgress();
   else renderPractice(view);
   if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
