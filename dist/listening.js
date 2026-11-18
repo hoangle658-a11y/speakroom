@@ -1,0 +1,260 @@
+const categories = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'dialogue', label: 'Hội thoại', icon: 'chat' },
+  { id: 'story', label: 'Truyện ngắn', icon: 'book' },
+  { id: 'film', label: 'Phim', icon: 'film' },
+];
+
+const originals = [
+  {
+    id: 'train-station', category: 'dialogue', level: 'Cơ bản', theme: 'green',
+    title: 'Hỏi giờ tàu', english: 'At the train station',
+    description: 'Nghe cách hỏi giờ tàu chạy, tìm sân ga và mua vé.',
+    question: 'Tàu khởi hành lúc mấy giờ và ở sân ga nào?',
+    solution: 'The train leaves at ten fifteen from platform two. / Tàu khởi hành lúc 10 giờ 15 ở sân ga số 2.',
+    lines: [
+      ['Mia', 'Hi! When’s the next train to Brighton?', 'Chào anh! Chuyến tàu tiếp theo đến Brighton chạy lúc mấy giờ?'],
+      ['Ben', 'At ten fifteen. You still have about twenty minutes.', 'Lúc 10 giờ 15. Chị vẫn còn khoảng hai mươi phút.'],
+      ['Mia', 'Great, thanks! Which platform is it?', 'Tốt quá, cảm ơn anh! Tàu ở sân ga nào vậy?'],
+      ['Ben', 'Platform two. It’s just up those stairs.', 'Sân ga số 2. Lên cầu thang kia là đến.'],
+      ['Mia', 'Perfect. Can I get a ticket here?', 'Hay quá. Tôi mua vé ở đây được không?'],
+      ['Ben', 'Sure. One ticket to Brighton coming right up.', 'Được chứ. Tôi lấy ngay cho chị một vé đi Brighton.'],
+    ],
+  },
+  {
+    id: 'lunch-plans', category: 'dialogue', level: 'Cơ bản', theme: 'peach',
+    title: 'Rủ bạn đi ăn trưa', english: 'Lunch plans',
+    description: 'Tập nghe lời mời đi ăn và cách hẹn giờ gặp.',
+    question: 'Hai người hẹn gặp ở đâu?',
+    solution: 'They’ll meet by the front door. / Họ sẽ gặp nhau ở cửa chính.',
+    lines: [
+      ['Mia', 'Hey, want to grab lunch?', 'Này, đi ăn trưa không?'],
+      ['Ben', 'Absolutely. I’m starving. How about that taco place?', 'Đi chứ. Tớ đói lắm rồi. Thử quán taco kia nhé?'],
+      ['Mia', 'Sounds good. Is twelve thirty okay?', 'Nghe được đó. Mười hai giờ rưỡi được không?'],
+      ['Ben', 'Can we do one? I’ve got a meeting at twelve.', 'Một giờ được không? Tớ có cuộc họp lúc mười hai giờ.'],
+      ['Mia', 'Sure. See you by the front door.', 'Được. Gặp cậu ở cửa chính nhé.'],
+      ['Ben', 'Deal. And you’re picking the hot sauce this time!', 'Chốt nhé. Lần này cậu chọn sốt cay đấy!'],
+    ],
+  },
+  {
+    id: 'coffee-spill', category: 'dialogue', level: 'Cơ bản', theme: 'blue',
+    title: 'Ôi, đổ cà phê rồi!', english: 'A coffee spill',
+    description: 'Nghe cách xin lỗi, hỏi thăm và đề nghị giúp đỡ.',
+    question: 'Chiếc áo bị bẩn vì đồ uống gì?',
+    solution: 'Ben spilled his coffee. / Ben làm đổ cà phê của mình.',
+    lines: [
+      ['Mia', 'Oh no! Are you okay?', 'Ôi trời! Cậu có sao không?'],
+      ['Ben', 'Yeah, I’m fine. My coffee just spilled all over my shirt.', 'Tớ ổn. Chỉ là cà phê đổ hết lên áo tớ rồi.'],
+      ['Mia', 'Here, take some napkins. Is the coffee hot?', 'Đây, lấy ít khăn giấy này. Cà phê có nóng không?'],
+      ['Ben', 'No, it’s iced. My shirt needed a drink, I guess.', 'Không, cà phê đá mà. Chắc áo tớ cũng khát.'],
+      ['Mia', 'Well, next time your shirt can buy its own coffee.', 'Thế lần sau bảo áo cậu tự mua cà phê nhé.'],
+      ['Ben', 'Fair enough. Thanks for the napkins!', 'Hợp lý đấy. Cảm ơn cậu vì mấy tờ khăn giấy nhé!'],
+    ],
+  },
+  {
+    id: 'stray-cat', category: 'story', level: 'Cơ bản', theme: 'purple',
+    title: 'Vị khách nhỏ trước cửa', english: 'A little visitor',
+    description: 'Một mẩu chuyện về chú mèo ghé thăm vào ngày mưa.',
+    question: 'Tại sao Maya đặt một chiếc khăn cạnh cửa?',
+    solution: 'The cat was wet, so Maya put out a towel for it. / Chú mèo bị ướt nên Maya đặt khăn cho nó.',
+    lines: [
+      ['', 'On Sunday morning, Maya heard a soft sound at the door.', 'Sáng Chủ nhật, Maya nghe tiếng động khe khẽ ở cửa.'],
+      ['', 'A small black cat was sitting outside in the rain.', 'Một chú mèo đen bé xíu đang ngồi ngoài trời mưa.'],
+      ['', 'She put an old towel by the door, and the cat sat right on it.', 'Cô đặt một chiếc khăn cũ ở cạnh cửa, và chú mèo ngồi ngay lên khăn.'],
+      ['', 'Ten minutes later, there was another sound at the door.', 'Mười phút sau, lại có tiếng động ở cửa.'],
+      ['', 'This time it was her neighbor. “That’s my cat,” he said. “He visits everyone when it rains.”', 'Lần này là người hàng xóm. “Mèo nhà tôi đấy,” anh nói. “Hễ trời mưa là nó ghé thăm mọi người.”'],
+    ],
+  },
+  {
+    id: 'lost-book', category: 'story', level: 'Cơ bản', theme: 'yellow',
+    title: 'Cuốn sách đi lạc', english: 'The missing book',
+    description: 'Theo chân Alex tìm cuốn sách và nghe các cụm chỉ vị trí.',
+    question: 'Cuối cùng Alex tìm thấy cuốn sách ở đâu?',
+    solution: 'It was on the bookshelf, right where he left it. / Nó ở trên giá sách, đúng chỗ cậu đã để.',
+    lines: [
+      ['', 'Alex was late for school, and he couldn’t find his English book.', 'Alex sắp muộn học mà vẫn chưa tìm thấy sách tiếng Anh.'],
+      ['', 'He looked under the bed, behind the sofa, and inside his backpack.', 'Cậu tìm dưới giường, sau ghế sofa và trong ba lô.'],
+      ['', '“Have you checked the bookshelf?” his sister asked.', '“Anh xem trên giá sách chưa?” em gái cậu hỏi.'],
+      ['', 'There it was, right where he left it the night before.', 'Nó ở đó, đúng chỗ cậu để tối hôm trước.'],
+      ['', 'He grabbed the book and smiled. “I should probably try that first next time.”', 'Cậu chộp lấy sách rồi cười. “Lần sau chắc anh nên tìm ở đó trước.”'],
+    ],
+  },
+  {
+    id: 'last-train', category: 'story', level: 'Nâng cao', theme: 'rose',
+    title: 'Lỡ chuyến tàu cuối', english: 'The last train home',
+    description: 'Một chuyện nhỏ về việc nhờ giúp đỡ khi kế hoạch thay đổi.',
+    question: 'Jules về nhà bằng cách nào?',
+    solution: 'Jules shared a taxi with the other traveler. / Jules đi chung taxi với người khách còn lại.',
+    lines: [
+      ['', 'By the time Jules reached the station, the last train had already pulled away.', 'Khi Jules đến nhà ga thì chuyến tàu cuối cùng đã rời ga.'],
+      ['', 'The ticket office was shut, and the only other traveler was pacing up and down the platform.', 'Quầy vé đã đóng cửa, còn vị khách duy nhất khác đang đi tới đi lui trên sân ga.'],
+      ['', '“Any chance you’re headed downtown?” Jules asked.', '“Bạn có tình cờ đi về trung tâm không?” Jules hỏi.'],
+      ['', 'As it turned out, they lived two blocks apart. They split a cab and talked the whole way home.', 'Hóa ra họ sống cách nhau hai dãy nhà. Họ đi chung taxi, chia tiền và nói chuyện suốt đường về.'],
+      ['', 'Missing the train had been a pain, but at least Jules had met a neighbor.', 'Lỡ tàu thì phiền thật, nhưng ít nhất Jules đã làm quen được một người hàng xóm.'],
+    ],
+  },
+].map((item) => ({ ...item, credit: 'Biên soạn riêng cho Speakroom', media: `./audio/${item.id}.mp3` }));
+
+const ccBy3 = { name: 'CC BY 3.0', url: 'https://creativecommons.org/licenses/by/3.0/' };
+
+const films = [
+  {
+    id: 'sintel', category: 'film', level: 'Nâng cao', theme: 'forest',
+    title: 'Sintel', english: 'Phim hoạt hình · 15 phút',
+    description: 'Một cô gái lên đường tìm chú rồng nhỏ từng cứu. Tập nghe lời kể và các câu hỏi ngắn.',
+    credit: 'Sintel © Blender Foundation / Durian Open Movie Project',
+    source: 'https://durian.blender.org/about/',
+    watch: 'https://www.youtube.com/watch?v=eRsGyueVLvQ',
+    media: 'https://archive.org/download/Sintel/sintel-2048-stereo_512kb.mp4',
+    captions: './captions/sintel.vtt',
+    license: ccBy3,
+  },
+  {
+    id: 'tears-of-steel', category: 'film', level: 'Nâng cao', theme: 'slate',
+    title: 'Tears of Steel', english: 'Phim khoa học viễn tưởng · 12 phút',
+    description: 'Một nhóm ở Amsterdam tìm cách ngăn cuộc tấn công của robot. Thử nghe các nhân vật tranh luận và đưa ra chỉ dẫn.',
+    credit: 'Tears of Steel © Blender Foundation / Mango Open Movie Project',
+    source: 'https://mango.blender.org/about/',
+    watch: 'https://mango.blender.org/download/',
+    media: 'https://media.xiph.org/mango/tears_of_steel_1080p.webm',
+    captions: './captions/tears-of-steel.vtt',
+    license: ccBy3,
+  },
+];
+const library = [...originals, ...films];
+const bars = [18, 26, 41, 29, 50, 78, 61, 42, 69, 86, 57, 35, 50, 26, 43, 21, 13];
+
+const listeningIcons = {
+  headphones: '<path d="M3 14v-3a9 9 0 0 1 18 0v3M3 15a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm13 0a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2Z"/>',
+  chat: '<path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 8.8 8.8 0 0 1-3.5-.7L4 20.5l1.3-4.2A8.5 8.5 0 1 1 20.5 11.5Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" stroke-width="2.6"/>',
+  book: '<path d="M12 6v14M3 18V5a7 7 0 0 1 9 1 7 7 0 0 1 9-1v13a7 7 0 0 0-9 2 7 7 0 0 0-9-2Z"/>',
+  film: '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M8 4v16m8-16v16M4 9h4m-4 6h4m8-6h4m-4 6h4"/>',
+  play: '<path d="m9 5 12 7-12 7Z" fill="currentColor" stroke="none"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  replay: '<path d="M3 12a9 9 0 1 1 2.7 6.4M3 12V6m0 6h6"/>',
+  external: '<path d="M14 4h6v6m0-6-9 9m7 0v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/>',
+};
+
+function icon(name, size = 20) {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${listeningIcons[name]}</svg>`;
+}
+
+function categoryFor(item) {
+  return categories.find(({ id }) => id === item.category);
+}
+
+function cover(item) {
+  if (item.poster) return `<img src="${item.poster}" alt="" loading="lazy" decoding="async">`;
+  return `<span class="listen-card-orbit" aria-hidden="true"></span><span class="listen-card-symbol">${icon(categoryFor(item).icon, 36)}</span>`;
+}
+
+function card(item) {
+  const category = categoryFor(item);
+  return `<button class="listen-card" type="button" data-listen-item="${item.id}">
+    <span class="listen-card-cover listen-card-cover--${item.theme}">${cover(item)}<span class="listen-card-play">${icon('play', 19)}</span></span>
+    <span class="listen-card-content">
+      <span class="listen-card-meta"><span>${category.label}</span><span class="listen-meta-dot"></span><span>${item.level}</span></span>
+      <strong>${item.title}</strong>
+      <span class="listen-card-english" ${item.category === 'film' ? '' : 'lang="en"'}>${item.english}</span>
+      <span class="listen-card-description">${item.description}</span>
+    </span>
+  </button>`;
+}
+
+function escapeAttribute(text) {
+  return text.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+}
+
+function openItem(item) {
+  const category = categoryFor(item);
+  const modal = document.createElement('dialog');
+  modal.className = 'listen-dialog';
+  modal.setAttribute('aria-labelledby', 'listen-dialog-heading');
+  const film = item.category === 'film';
+  const mediaTag = film ? 'video' : 'audio';
+  const playerAttrs = film ? `${item.poster ? `poster="${item.poster}" ` : ''}playsinline` : '';
+  const captions = item.captions ? `<track kind="captions" label="English" srclang="en" src="${item.captions}" default>` : '';
+  modal.innerHTML = `<article class="listen-dialog-inner">
+    <header class="listen-dialog-top">
+      <div><span class="listen-dialog-kicker">${icon(category.icon, 17)} ${category.label} · ${item.level}</span>
+      <h2 id="listen-dialog-heading">${item.title}</h2><p ${film ? '' : 'lang="en"'}>${item.english}</p></div>
+      <button type="button" class="listen-close" aria-label="Đóng">${icon('close', 22)}</button>
+    </header>
+    <div class="listen-dialog-body">
+      <p class="listen-dialog-description">${item.description}</p>
+      ${item.media ? `<${mediaTag} src="${item.media}" ${playerAttrs} controls preload="metadata" aria-label="${item.title}">${captions}</${mediaTag}>
+      <div class="listen-player-tools">
+        <button class="listen-replay" type="button">${icon('replay', 16)} Nghe lại</button>
+        <label>Tốc độ <select aria-label="Tốc độ phát"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option></select></label>
+      </div>` : ''}
+      ${item.watch ? `<a class="listen-watch" href="${item.watch}" target="_blank" rel="noopener noreferrer">${icon('external', 15)} Xem trên trang chính thức</a>` : ''}
+      <p class="listen-error" role="status" hidden></p>
+      ${item.question ? `<section class="listen-quiz"><h3>Nghe rồi đoán</h3><p>${item.question}</p><details><summary>Xem đáp án</summary><p>${item.solution}</p></details></section>` : ''}
+      ${item.lines ? `<details class="listen-transcript"><summary>Lời thoại và bản dịch</summary><ol>${item.lines.map(([speaker, english, translated]) => `<li>${speaker ? `<strong>${speaker}</strong>` : ''}<div><p lang="en" data-translate data-translation="${escapeAttribute(translated)}">${english}</p><p>${translated}</p></div></li>`).join('')}</ol></details>` : ''}
+      <footer class="listen-credit">
+        <span>${item.credit}${item.lines ? ' · Giọng đọc tổng hợp Anh–Mỹ' : ''}</span>
+        ${item.source ? `<a href="${item.source}" target="_blank" rel="noopener noreferrer">Nguồn gốc ${icon('external', 13)}</a>` : ''}
+        ${item.license ? `<a href="${item.license.url}" target="_blank" rel="noopener noreferrer">${item.license.name} ${icon('external', 13)}</a>` : ''}
+      </footer>
+    </div>
+  </article>`;
+  document.body.append(modal);
+  const player = modal.querySelector(mediaTag);
+  const error = modal.querySelector('.listen-error');
+  modal.querySelector('.listen-close').addEventListener('click', () => modal.close());
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal) modal.close();
+  });
+  modal.addEventListener('close', () => {
+    if (player) {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    }
+    modal.remove();
+  }, { once: true });
+  function showPlaybackError() {
+    error.hidden = false;
+    error.textContent = item.source ? 'Không phát được phim. Bạn có thể xem ở trang nguồn bên dưới.' : 'Không phát được bản ghi. Bạn vẫn có thể mở phần lời thoại và bản dịch.';
+  }
+  player?.addEventListener('error', showPlaybackError);
+  modal.querySelector('select')?.addEventListener('change', (event) => {
+    player.playbackRate = Number(event.target.value);
+  });
+  modal.querySelector('.listen-replay')?.addEventListener('click', () => {
+    player.currentTime = 0;
+    player.play().catch(showPlaybackError);
+  });
+  modal.showModal();
+}
+
+export function renderListening(container) {
+  container.innerHTML = `
+    <section class="listen-zone" aria-labelledby="listen-heading">
+      <header class="listen-heading"><h1 id="listen-heading">Luyện nghe</h1><p>Nghe tiếng Anh qua những cuộc trò chuyện, câu chuyện nhỏ và phim ngắn.</p></header>
+      <section class="listen-hero" aria-labelledby="listen-hero-heading">
+        <div class="listen-hero-copy"><span class="listen-hero-icon">${icon('headphones', 24)}</span>
+        <h2 id="listen-hero-heading">Quen tai từng ngày</h2><p>Chọn một bài, nghe thử và xem lời thoại khi cần. Bạn có thể giảm tốc để nghe kỹ hơn.</p></div>
+        <div class="listen-wave" aria-hidden="true">${bars.map((height) => `<span style="--listen-bar-height:${height}%"></span>`).join('')}</div>
+      </section>
+      <div class="listen-library-header"><h2>Kho luyện nghe</h2>
+        <div class="listen-filters" aria-label="Loại nội dung" role="group">${categories.map(({ id, label }, i) => `<button type="button" data-listen-filter="${id}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>
+      </div>
+      <div class="listen-grid" aria-live="polite"></div>
+    </section>`;
+  const grid = container.querySelector('.listen-grid');
+  const filters = [...container.querySelectorAll('[data-listen-filter]')];
+  function update(category) {
+    const items = category === 'all' ? library : library.filter((item) => item.category === category);
+    grid.innerHTML = items.length ? items.map(card).join('') : '<p class="listen-empty">Chưa có nội dung trong mục này.</p>';
+    for (const filter of filters) filter.setAttribute('aria-pressed', String(filter.dataset.listenFilter === category));
+  }
+  for (const filter of filters) filter.addEventListener('click', () => update(filter.dataset.listenFilter));
+  grid.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-listen-item]');
+    if (button) openItem(library.find(({ id }) => id === button.dataset.listenItem));
+  });
+  update('all');
+}
+
+export { originals };

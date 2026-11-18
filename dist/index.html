@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8f3">
+  <meta name="description" content="Luyện chat, nói và nghe tiếng Anh theo tình huống. Bắt đầu với những câu bạn có thể dùng ngay.">
+  <title>Speakroom · Luyện tiếng Anh giao tiếp</title>
+  <meta property="og:title" content="Speakroom · Luyện tiếng Anh giao tiếp">
+  <meta property="og:description" content="Luyện chat, nói và nghe tiếng Anh theo tình huống.">
+  <meta property="og:image" content="https://speakroom-english.honeygala2.chatgpt.site/conversation.webp">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%231b3d30'/%3E%3Cpath d='M10 13h20v14H18l-6 4v-4h-2z' fill='%23ddf793'/%3E%3Ccircle cx='16' cy='20' r='1.1' fill='%231b3d30'/%3E%3Ccircle cx='20' cy='20' r='1.1' fill='%231b3d30'/%3E%3Ccircle cx='24' cy='20' r='1.1' fill='%231b3d30'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./practice.css">
+  <link rel="stylesheet" href="./translate.css">
+  <link rel="stylesheet" href="./listening.css">
+  <script defer src="./practice.js"></script>
+  <script type="module" src="./translate.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Đến nội dung</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a href="#chat" class="brand" aria-label="Speakroom, trang luyện chat">
+        <span class="brand-mark" data-icon="brand"></span>
+        <span>Speakroom<small>TIẾNG ANH GIAO TIẾP</small></span>
+      </a>
+      <nav class="nav" aria-label="Khu vực học tập">
+        <p>Luyện tập</p>
+        <a href="#chat" data-view="chat"><i data-icon="chat"></i><span>Luyện chat</span></a>
+        <a href="#voice" data-view="voice"><i data-icon="mic"></i><span>Luyện nói</span></a>
+        <a href="#listen" data-view="listen"><i data-icon="headphones"></i><span>Luyện nghe</span></a>
+        <p>Của bạn</p>
+        <a href="#progress" data-view="progress"><i data-icon="chart"></i><span>Tiến độ</span></a>
+      </nav>
+      <div class="sidebar-tip">
+        <span class="tip-icon" data-icon="sparkle"></span>
+        <strong>Gặp câu khó?</strong>
+        <p>Bôi đen từ hoặc cụm tiếng Anh rồi chọn <b>Dịch</b> để xem nghĩa theo câu.</p>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <span class="crumb"><span data-icon="compass"></span> Không gian học tập</span>
+          <a class="streak" href="#progress"><span data-icon="flame"></span><span id="streak-label">0 ngày liên tiếp</span></a>
+        </div>
+      </header>
+      <main id="main" class="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <noscript>Vui lòng bật JavaScript để mở bài luyện.</noscript>
+</body>
+</html>

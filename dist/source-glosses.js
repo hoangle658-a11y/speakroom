@@ -1,0 +1,21 @@
+// Merriam-Webster headwords and short Vietnamese paraphrases for the senses used in the lessons.
+export const sourceGlosses = {
+  'latte': { headword: 'latte', meaning: 'Cà phê espresso pha với sữa nóng.' },
+  'to go': { headword: 'to go', meaning: 'Để mang đi, dùng ở ngoài nơi bán.' },
+  'go straight': { headword: 'straight', meaning: 'Đi thẳng, giữ nguyên hướng đang đi.' },
+  'traffic lights': { headword: 'traffic light', meaning: 'Đèn tín hiệu giao thông ở nơi các đường giao nhau.' },
+  'on foot': { headword: 'on foot', meaning: 'Đi bộ.' },
+  'next to': { headword: 'next to', meaning: 'Ngay cạnh, sát bên.' },
+  'in particular': { headword: 'in particular', meaning: 'Cụ thể, riêng một món nào đó.' },
+  'try it on': { headword: 'try on', meaning: 'Mặc thử món đồ đó để xem có vừa.' },
+  'try on': { headword: 'try on', meaning: 'Mặc thử để xem quần áo có vừa.' },
+  'fitting room': { headword: 'fitting room', meaning: 'Phòng thử đồ trong cửa hàng.' },
+  'get up': { headword: 'get up', meaning: 'Dậy và ra khỏi giường.' },
+  'check in': { headword: 'check in', meaning: 'Làm thủ tục với hãng bay. Trong cụm “bags to check in”, đó là hành lý cần ký gửi.' },
+  'aisle seat': { headword: 'aisle seat', meaning: 'Chỗ ngồi sát lối đi.' },
+  'boarding pass': { headword: 'boarding pass', meaning: 'Thẻ dùng để lên máy bay.' },
+  'prefer': { headword: 'prefer', meaning: 'Thích hoặc muốn chọn phương án này hơn phương án kia.' },
+  'walk me through': { headword: 'walk through', meaning: 'Trình bày cho tôi lần lượt từng ý hoặc từng bước.' },
+  'trade-offs': { headword: 'trade-off', meaning: 'Những sự đánh đổi khi không thể đạt đồng thời mọi điều mong muốn.' },
+  'trade-off': { headword: 'trade-off', meaning: 'Sự đánh đổi khi phải bỏ bớt một điều để đạt điều khác.' },
+};
