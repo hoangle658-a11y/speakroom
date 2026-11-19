@@ -5,6 +5,11 @@ import { wordExamQuestions } from './exam-word-questions.js';
 import { clauseExamQuestions } from './exam-clause-questions.js';
 import { modalExamQuestions } from './exam-modal-questions.js';
 import { dialogueExamQuestions } from './exam-dialogue-questions.js';
+import { verbExamBank } from './exam-verb-bank.js';
+import { wordExamBank } from './exam-word-bank.js';
+import { clauseExamBank } from './exam-clause-bank.js';
+import { modalExamBank } from './exam-modal-bank.js';
+import { dialogueExamBank } from './exam-dialogue-bank.js';
 import { escapeHtml, normalizeAnswer } from './grammar.js';
 
 const levels = new Map([
@@ -47,7 +52,8 @@ const groupByQuestion = new Map(Object.entries(originalGroups).flatMap(([group, 
 const originalQuestions = [...grammarExamQuestions, ...extraGrammarExamQuestions]
   .map(question => ({ ...question, group: groupByQuestion.get(question.id) ?? 'clauses' }));
 const questions = [...originalQuestions, ...verbExamQuestions, ...wordExamQuestions,
-  ...dialogueExamQuestions, ...modalExamQuestions, ...clauseExamQuestions];
+  ...dialogueExamQuestions, ...modalExamQuestions, ...clauseExamQuestions,
+  ...verbExamBank, ...wordExamBank, ...clauseExamBank, ...modalExamBank, ...dialogueExamBank];
 const bank = new Map(questions.map(question => [question.id, question]));
 const sessionKey = 'speakroom-grammar-exam-session-v1';
 const resultPrefix = 'speakroom-grammar-exam-result-v1:';
@@ -121,8 +127,15 @@ function poolFor(level) {
 }
 
 function drawQuestions({ group, level, count }) {
-  const pool = shuffle(poolFor(level));
-  if (group === 'mixed') return pool.slice(0, count);
+  const lastSeen = new Map();
+  for (const result of listResults()) {
+    if (!Array.isArray(result.questionIds)) continue;
+    for (const id of result.questionIds) {
+      if (!lastSeen.has(id)) lastSeen.set(id, result.finishedAt);
+    }
+  }
+  const pool = shuffle(poolFor(level)).sort((a, b) => (lastSeen.get(a.id) ?? 0) - (lastSeen.get(b.id) ?? 0));
+  if (group === 'mixed') return shuffle(pool.slice(0, count));
   const priority = pool.filter(question => question.group === group).slice(0, count);
   const general = pool.filter(question => question.group !== group).slice(0, count - priority.length);
   return shuffle([...priority, ...general]);
@@ -171,7 +184,7 @@ function finish() {
     return { prompt, topic, reply, status, expected: answers[0], explanation };
   });
   const { id, group, level, count, startedAt } = run;
-  review = { id, group, level, count, startedAt, finishedAt, timedOut, items };
+  review = { id, group, level, count, startedAt, finishedAt, timedOut, items, questionIds: run.ids };
   run = null;
   saveSession();
   rememberResult(review);
@@ -194,9 +207,47 @@ function icon(name, size) {
   return window.icon?.(name, size) ?? '';
 }
 
+function weakTopics(items) {
+  const topics = new Map();
+  for (const item of items) {
+    const topic = item.topic;
+    if (!topics.has(topic)) topics.set(topic, { topic, correct: 0, incorrect: 0, blank: 0 });
+    const counts = topics.get(topic);
+    counts[item.status] += 1;
+  }
+  return [...topics.values()]
+    .filter(topic => topic.incorrect > 0)
+    .map(topic => ({
+      ...topic,
+      accuracy: Math.round(topic.correct / (topic.correct + topic.incorrect) * 100),
+    }))
+    .sort((first, second) => second.incorrect - first.incorrect || first.accuracy - second.accuracy)
+    .slice(0, 4);
+}
+
+function analysisMarkup(items, history = false) {
+  const topics = weakTopics(items);
+  const answered = items.some(item => item.status !== 'blank');
+  const title = history ? 'Chủ đề cần ôn qua các bài gần đây' : 'Chủ đề cần ôn';
+  const detail = history ? 'Tổng hợp lỗi từ các bài trong lịch sử bên dưới.' : 'Các chủ đề có nhiều câu sai nhất trong bài này.';
+  const empty = answered ? 'Bạn chưa có câu sai trong những câu đã trả lời.'
+    : 'Hãy trả lời một vài câu để xác định chủ đề cần ôn.';
+  return `<section class="exam-analysis" aria-labelledby="exam-analysis-title">
+    <div class="exam-section-head"><div><h2 id="exam-analysis-title">${title}</h2><p>${detail}</p></div></div>
+    ${topics.length ? `<ol class="exam-analysis-list">${topics.map(({ topic, correct, incorrect, blank, accuracy }) =>
+      `<li class="exam-analysis-item">
+        <strong>${escapeHtml(topic)}</strong>
+        <span>${incorrect} sai · ${correct} đúng${blank ? ` · ${blank} bỏ trống` : ''}</span>
+        <progress value="${accuracy}" max="100" aria-label="Tỷ lệ đúng trong các câu đã trả lời về ${escapeHtml(topic)}"></progress>
+        ${history ? '' : `<button class="exam-analysis-link" type="button" data-exam-review-topic="${escapeHtml(topic)}">Xem các câu sai ${icon('arrow', 15)}</button>`}
+      </li>`).join('')}</ol>` : `<p class="exam-analysis-empty">${empty}</p>`}
+  </section>`;
+}
+
 function historyMarkup() {
   const results = listResults().slice(0, maxResults);
-  return `<section class="exam-history" aria-labelledby="exam-history-title">
+  return `${results.length ? analysisMarkup(results.flatMap(result => result.items), true) : ''}
+  <section class="exam-history" aria-labelledby="exam-history-title">
     <div class="exam-section-head"><div><h2 id="exam-history-title">Lịch sử làm bài</h2><p>Điểm lưu trên trình duyệt này.</p></div></div>
     ${results.length ? `<ul class="exam-history-list">${results.map(result => {
       const { score, right, total } = grade(result);
@@ -215,7 +266,7 @@ function homeMarkup() {
     <section class="exam-hero" aria-labelledby="exam-hero-title">
       <div class="exam-hero-copy"><span class="exam-hero-icon">${icon('clock', 18)} Bài thi tính giờ</span>
         <h2 id="exam-hero-title">Kiểm tra<br><em>ngữ pháp tổng hợp</em></h2>
-        <p>Chọn cấp độ, nhóm ngữ pháp và số câu. Mỗi lượt sẽ rút lại câu hỏi từ ngân hàng đề.</p>
+        <p>Chọn cấp độ, nhóm ngữ pháp và số câu. Mỗi đề được rút từ kho <strong>${scoreFormat.format(bank.size)} câu hỏi</strong>.</p>
       </div>
       <div class="exam-hero-art" aria-hidden="true">
         <svg viewBox="0 0 280 200" xmlns="http://www.w3.org/2000/svg">
@@ -233,7 +284,7 @@ function homeMarkup() {
       </div>
     </section>
     <section aria-labelledby="exam-presets-title">
-      <div class="exam-section-head"><div><h2 id="exam-presets-title">Chọn đề thi</h2><p>Hết giờ, bài tự nộp và chấm theo thang điểm 10.</p></div></div>
+      <div class="exam-section-head"><div><h2 id="exam-presets-title">Chọn đề thi</h2><p>${scoreFormat.format(pool.length)} câu theo cấp độ đang chọn. Hết giờ, bài tự nộp và chấm theo thang điểm 10.</p></div></div>
       <div class="exam-filters">
         <div><span class="exam-filter-label" id="exam-level-label">Cấp độ</span>
           <div class="segmented" role="group" aria-labelledby="exam-level-label">
@@ -317,6 +368,8 @@ function runMarkup() {
 function resultMarkup(result) {
   const { right, wrong, blank, total, score } = grade(result);
   const labels = { correct: 'Đúng', incorrect: 'Sai', blank: 'Bỏ trống' };
+  const filters = [['all', 'Tất cả', total], ['incorrect', 'Sai', wrong], ['blank', 'Bỏ trống', blank], ['correct', 'Đúng', right]];
+  const topics = [...new Set(result.items.map(item => item.topic))].sort((first, second) => first.localeCompare(second, 'vi'));
   const duration = timeLabel(Math.max(0, Math.floor((result.finishedAt - result.startedAt) / 1000)));
   return `<section class="exam-results" aria-labelledby="exam-result-title">
     <div class="exam-scorecard"><div><div class="exam-score-details">${groups.get(result.group).title} · ${levels.get(result.level)} · ${duration}</div>
@@ -328,8 +381,19 @@ function resultMarkup(result) {
       <button class="exam-primary" type="button" data-exam-retry>Rút đề mới ${icon('arrow', 17)}</button>
       <button class="exam-secondary" type="button" data-exam-home>Chọn đề khác</button>
     </div>
-    <section aria-labelledby="exam-review-title"><div class="exam-section-head"><div><h2 id="exam-review-title">Xem lại đáp án</h2>
+    ${analysisMarkup(result.items)}
+    <section aria-labelledby="exam-review-title"><div class="exam-section-head"><div><h2 id="exam-review-title" tabindex="-1">Xem lại đáp án</h2>
       <p>Đọc lời giải để biết cấu trúc nào cần ôn thêm.</p></div></div>
+      <div class="exam-review-filters">
+        <div class="segmented" role="group" aria-label="Lọc theo kết quả">
+          ${filters.map(([status, label, count]) => `<button type="button" data-exam-review-status="${status}" aria-pressed="${status === 'all'}">${label} (${count})</button>`).join('')}
+        </div>
+        <label class="exam-review-topic"><span>Chủ đề</span>
+          <select data-exam-topic-filter><option value="">Tất cả chủ đề</option>
+          ${topics.map(topic => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`).join('')}</select>
+        </label>
+      </div>
+      <p class="exam-review-summary" data-exam-review-count role="status">Hiển thị ${total}/${total} câu.</p>
       <ol class="exam-review-list">${result.items.map((item, index) => `<li class="exam-review" data-status="${item.status}">
         <div class="exam-question-head"><span class="exam-number">${index + 1}</span><span class="exam-topic">${escapeHtml(item.topic)}</span>
           <span class="exam-review-label">${labels[item.status]}</span></div>
@@ -342,6 +406,23 @@ function resultMarkup(result) {
 
 export function renderGrammarExam(container) {
   let tick;
+
+  function applyReviewFilters(status, topic) {
+    if (!review) return;
+    for (const button of container.querySelectorAll('[data-exam-review-status]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.examReviewStatus === status));
+    }
+    container.querySelector('[data-exam-topic-filter]').value = topic;
+    let shown = 0;
+    container.querySelectorAll('.exam-review').forEach((card, index) => {
+      const item = review.items[index];
+      const matches = (status === 'all' || item.status === status) && (!topic || item.topic === topic);
+      card.hidden = !matches;
+      if (matches) shown += 1;
+    });
+    container.querySelector('[data-exam-review-count]').textContent = shown
+      ? `Hiển thị ${shown}/${review.items.length} câu.` : 'Không có câu nào khớp bộ lọc.';
+  }
 
   function updateClock() {
     if (!run) return;
@@ -400,11 +481,24 @@ export function renderGrammarExam(container) {
       review = listResults().find(result => result.id === button.dataset.examResult);
       saveSession();
       render(true);
+    } else if (button.dataset.examReviewTopic) {
+      applyReviewFilters('incorrect', button.dataset.examReviewTopic);
+      const title = container.querySelector('#exam-review-title');
+      title.focus({ preventScroll: true });
+      title.scrollIntoView({ block: 'start' });
+    } else if (button.dataset.examReviewStatus) {
+      applyReviewFilters(button.dataset.examReviewStatus, container.querySelector('[data-exam-topic-filter]').value);
     } else if (button.dataset.examGoto) {
       const question = container.querySelector('#exam-question-' + button.dataset.examGoto);
       question.focus({ preventScroll: true });
       question.scrollIntoView({ block: 'start' });
     }
+  }
+
+  function onReviewTopicChange(event) {
+    if (!event.target.hasAttribute('data-exam-topic-filter')) return;
+    const status = container.querySelector('[data-exam-review-status][aria-pressed="true"]').dataset.examReviewStatus;
+    applyReviewFilters(status, event.target.value);
   }
 
   function onAnswer(event) {
@@ -437,12 +531,14 @@ export function renderGrammarExam(container) {
   notify = () => render(true);
   container.addEventListener('click', onClick);
   container.addEventListener('input', onAnswer);
+  container.addEventListener('change', onReviewTopicChange);
   container.addEventListener('submit', onSubmit);
   return () => {
     window.clearInterval(tick);
     notify = null;
     container.removeEventListener('click', onClick);
     container.removeEventListener('input', onAnswer);
+    container.removeEventListener('change', onReviewTopicChange);
     container.removeEventListener('submit', onSubmit);
   };
 }
