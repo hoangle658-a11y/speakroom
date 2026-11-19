@@ -1,4 +1,5 @@
 import { voiceClips } from './voice-clips.js';
+import { gradeOpenAnswer, learningAIStatus } from './learning-ai.js';
 
 export const openPractice = (() => {
   const icons = {
@@ -32,7 +33,17 @@ export const openPractice = (() => {
   }
 
   function translationAttributes(lesson, turnIndex, field, translation) {
-    return `lang="en" data-translate data-lesson-id="${escapeHtml(lesson.id)}" data-turn-index="${turnIndex}" data-field="${field}" data-translation-key="${escapeHtml(lesson.id)}-${turnIndex}-${field}" data-translation="${escapeHtml(translation)}"`;
+    const source = lesson.sourceLessonId || lesson.id;
+    const index = lesson.sourceTurnIndex ?? turnIndex;
+    return `lang="en" data-translate data-lesson-id="${escapeHtml(source)}" data-turn-index="${index}" data-field="${field}" data-translation="${escapeHtml(translation)}"`;
+  }
+
+  function examples(turn) {
+    return [{ en: turn.answer, vi: turn.answerVi }, ...(turn.alternatives || [])];
+  }
+
+  function normalizeReply(text) {
+    return text.normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim();
   }
 
   function feedbackFor(response, turn, turnIndex) {
@@ -42,7 +53,8 @@ export const openPractice = (() => {
       return { aside: true, repeat: true, en: 'Sure, let me say that again.', vi: 'Được chứ, để mình nhắc lại nhé.' };
     }
     const variant = turn.reactions?.find(({ match }) => match.test(normalized));
-    const matched = Boolean(variant) || turn.matches.some(pattern => pattern.test(normalized));
+    const matched = Boolean(variant) || turn.matches.some(pattern => pattern.test(normalized)) ||
+      examples(turn).some(example => normalizeReply(example.en) === normalizeReply(normalized));
     if (matched) {
       return {
         matched,
@@ -113,14 +125,16 @@ export const openPractice = (() => {
               <div class="spr-avatar" aria-hidden="true">${partnerInitial}</div>
               <div class="spr-partner">
                 <strong>${escapeHtml(lesson.partner)}</strong>
-                <span>Bạn hội thoại · Giọng AI Anh–Mỹ</span>
+                <span>Bạn hội thoại · Giọng Anh–Mỹ</span>
               </div>
+              <label class="spr-speed"><span>Tốc độ</span><select aria-label="Tốc độ đọc"><option value="0.75">0,75×</option><option value="0.9">0,9×</option><option value="1" selected>1×</option><option value="1.15">1,15×</option></select></label>
               <span class="spr-turn-count"></span>
             </header>
             <div class="spr-scroll" tabindex="0" aria-label="Nội dung hội thoại">
               <div class="spr-feed" role="log" aria-label="Lượt trao đổi">
                 <p class="spr-mobile-intro">${escapeHtml(lesson.intro)}</p>
                 <p class="spr-start">Bôi đen hoặc nhấn giữ từ tiếng Anh, rồi chọn Dịch.</p>
+                <p class="spr-start spr-scoring-mode">Phản hồi theo ý chính của bài mẫu.</p>
               </div>
             </div>
             <footer class="spr-footer"></footer>
@@ -135,9 +149,14 @@ export const openPractice = (() => {
     const count = dialog.querySelector('[data-count]');
     const turnCount = dialog.querySelector('.spr-turn-count');
     const close = dialog.querySelector('.spr-close');
+    const controller = new AbortController();
+    const aiStatus = learningAIStatus();
+    aiStatus.then(status => {
+      if (status.evaluation && !controller.signal.aborted) dialog.querySelector('.spr-scoring-mode').textContent = 'Phản hồi từng lượt bằng AI.';
+    });
     const audio = new Audio();
     const reactionAudio = new WeakMap();
-    const clips = voiceClips[lesson.id];
+    const clips = voiceClips[lesson.sourceLessonId || lesson.id];
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const voiceReady = SpeechRecognition
       ? 'Đến lượt bạn. Nhấn micro và trả lời bằng tiếng Anh.'
@@ -148,7 +167,12 @@ export const openPractice = (() => {
     let recognition = null;
     let listening = false;
     let playback = null;
+    let advancing = false;
+    let evaluating = false;
+    let advanceTimer;
     let finished = false;
+    const speed = dialog.querySelector('.spr-speed select');
+    speed.addEventListener('change', () => { audio.playbackRate = Number(speed.value); });
 
     function updateProgress() {
       progress.value = records.length;
@@ -166,7 +190,7 @@ export const openPractice = (() => {
       footer.innerHTML = `
         <form class="spr-composer">
           ${voiceMode ? `<div class="spr-voice-panel">
-            <button type="button" class="spr-voice-toggle" data-action="mic" aria-pressed="false" aria-describedby="spr-voice-status" ${SpeechRecognition ? '' : 'aria-disabled="true"'}>
+            <button type="button" class="spr-voice-toggle" data-action="mic" aria-pressed="false" aria-describedby="spr-voice-status" ${SpeechRecognition && !playback ? '' : 'disabled'}>
               ${icon('mic', 24)}<span>Bắt đầu nói</span>
             </button>
             <p id="spr-voice-status" class="spr-live-status" role="status">${voiceReady}</p>
@@ -188,6 +212,7 @@ export const openPractice = (() => {
 
     function renderTurn() {
       const turn = turns[currentIndex];
+      const words = Object.entries(turn.glossary?.prompt || {}).slice(0, 3);
       const article = document.createElement('article');
       article.className = 'spr-turn';
       article.dataset.turn = currentIndex;
@@ -207,16 +232,19 @@ export const openPractice = (() => {
             </div>
             <div class="spr-hint" hidden>
               <p>${escapeHtml(turn.hint)}</p>
+              ${words.length ? `<dl class="spr-vocabulary">${words.map(([term, [meaning]]) => `<div><dt lang="en">${escapeHtml(term)}</dt><dd>${escapeHtml(meaning)}</dd></div>`).join('')}</dl>` : ''}
               <button type="button" data-action="sample" class="spr-text-button" aria-expanded="false">Xem câu mẫu</button>
             </div>
             <div class="spr-sample" hidden>
-              <span class="spr-mini-label">Câu trả lời mẫu</span>
-              <p ${translationAttributes(lesson, currentIndex, 'answer', turn.answerVi)}>${escapeHtml(turn.answer)}</p>
-              <p class="spr-sample-vi">${escapeHtml(turn.answerVi)}</p>
-              <div class="spr-message-actions">
-                ${action('listen-sample', 'Nghe câu mẫu', 'sound')}
-                <button type="button" data-action="use-sample" class="spr-text-button spr-use-sample">Dùng câu mẫu</button>
-              </div>
+              <span class="spr-mini-label">Các cách trả lời</span>
+              ${examples(turn).map((item, index) => `<div class="spr-sample-option">
+                <p ${translationAttributes(lesson, currentIndex, index ? 'alternative' : 'answer', item.vi)}>${escapeHtml(item.en)}</p>
+                <p class="spr-sample-vi">${escapeHtml(item.vi)}</p>
+                <div class="spr-message-actions">
+                  ${(!index || clips?.[item.en]) ? action('listen-sample', 'Nghe câu mẫu', 'sound', `data-example="${index}"`) : ''}
+                  <button type="button" data-action="use-sample" data-example="${index}" class="spr-text-button spr-use-sample">Thử câu này</button>
+                </div>
+              </div>`).join('')}
             </div>
           </div>
         </div>`;
@@ -244,11 +272,13 @@ export const openPractice = (() => {
     }
 
     function stopMic() {
-      if (recognition) recognition.abort();
+      const capture = recognition;
       resetMic();
+      capture?.abort();
     }
 
     function toggleMic() {
+      if (playback || advancing || evaluating || finished) return;
       if (listening) {
         recognition.stop();
         return;
@@ -257,8 +287,8 @@ export const openPractice = (() => {
         setStatus('Trình duyệt chưa hỗ trợ nhập giọng nói. Bạn có thể gõ câu trả lời.');
         return;
       }
-      stopSpeaking();
       const input = footer.querySelector('textarea');
+      if (!input) return;
       const button = footer.querySelector('.spr-voice-toggle');
       const prefix = input.value.trim();
       let capture;
@@ -322,6 +352,11 @@ export const openPractice = (() => {
       current.restoreStatus();
     }
 
+    function updateMicAvailability() {
+      const button = footer.querySelector('.spr-voice-toggle');
+      if (button) button.disabled = Boolean(playback) || evaluating || !SpeechRecognition;
+    }
+
     function audioNotice(button, message) {
       const holder = button.parentElement;
       if (holder.nextElementSibling?.classList.contains('spr-audio-status')) holder.nextElementSibling.remove();
@@ -342,9 +377,11 @@ export const openPractice = (() => {
       const restoreStatus = () => {
         button.classList.remove('spr-playing');
         if (speakingStatus) speakingStatus.textContent = originalStatus;
+        updateMicAvailability();
       };
       const currentPlayback = { restoreStatus, cancel: () => {} };
       playback = currentPlayback;
+      updateMicAvailability();
       button.classList.add('spr-playing');
 
       function finish(error) {
@@ -372,7 +409,7 @@ export const openPractice = (() => {
           }
           const utterance = new SpeechSynthesisUtterance(sentence);
           utterance.lang = 'en-US';
-          utterance.rate = lesson.level === 'beginner' ? 0.9 : 0.98;
+          utterance.rate = Number(speed.value) * (lesson.level === 'beginner' ? 0.9 : 0.98);
           currentPlayback.cancel = () => synth.cancel();
           utterance.onend = next;
           utterance.onerror = () => finish(true);
@@ -402,6 +439,7 @@ export const openPractice = (() => {
         };
         audio.onerror = recover;
         audio.src = new URL('./voice/' + clip, import.meta.url).href;
+        audio.playbackRate = Number(speed.value);
         audio.play().catch(recover);
       }
       playNext(0);
@@ -417,9 +455,9 @@ export const openPractice = (() => {
       const turn = turns[currentIndex];
       const en = feedback.repeat ? `${feedback.en} ${turn.prompt}` : feedback.en;
       const vi = feedback.repeat ? `${feedback.vi} ${turn.promptVi}` : feedback.vi;
+      const grade = feedback.ai;
       const response = document.createElement('div');
       response.className = 'spr-reply';
-      if (!feedback.aside) response.dataset.reply = '';
       response.innerHTML = `
         <div class="spr-user-message">
           <span class="spr-speaker">Bạn</span>
@@ -430,42 +468,40 @@ export const openPractice = (() => {
           <div class="spr-prompt-content">
             <span class="spr-speaker">${escapeHtml(partnerName)}</span>
             <div class="spr-bubble">
-              <p class="spr-prompt" ${translationAttributes(lesson, currentIndex, 'reaction', vi)}>${escapeHtml(en)}</p>
-              <p class="spr-translation" hidden>${escapeHtml(vi)}</p>
+              <p class="spr-prompt" ${vi ? translationAttributes(lesson, currentIndex, 'reaction', vi) : 'lang="en"'}>${escapeHtml(en)}</p>
+              ${vi ? `<p class="spr-translation" hidden>${escapeHtml(vi)}</p>` : ''}
             </div>
             <div class="spr-message-actions">
               ${action('listen-reaction', 'Nghe', 'sound')}
-              ${action('translate', 'Dịch câu', 'globe', 'aria-expanded="false"')}
+              ${vi ? action('translate', 'Dịch câu', 'globe', 'aria-expanded="false"') : ''}
               ${feedback.repeat ? action('listen', 'Nghe lại câu hỏi', 'replay') : ''}
             </div>
           </div>
         </div>
+        ${grade ? `<details class="spr-ai-result" ${grade.severity === 'major' ? 'open' : ''}>
+          <summary>Phản hồi AI · ${grade.total}/100</summary>
+          <p>Ý và ngữ cảnh ${grade.scores.context}/40 · Ngữ pháp ${grade.scores.grammar}/25 · Từ vựng ${grade.scores.vocabulary}/20 · Tự nhiên ${grade.scores.natural}/15</p>
+          <dl><dt>Bạn nói</dt><dd lang="en">${escapeHtml(grade.original)}</dd>
+            <dt>Câu đã sửa</dt><dd lang="en">${escapeHtml(grade.corrected)}</dd>
+            <dt>Cách nói tự nhiên hơn</dt><dd lang="en">${escapeHtml(grade.natural)}</dd></dl>
+          <p>${escapeHtml(grade.explanationVi)}</p></details>` : ''}
         ${feedback.hint ? `<div class="spr-feedback" role="status">
           <div class="spr-feedback-icon">${icon('bulb', 16)}</div>
-          <div><strong>Gợi ý trả lời</strong><p>${escapeHtml(feedback.hint)}</p>
+          <div><strong>Thử bám sát ý của câu hỏi</strong><p>${escapeHtml(feedback.hint)}</p>
             <button type="button" data-action="sample" class="spr-text-button" aria-expanded="${!turnArticle.querySelector('.spr-sample').hidden}">${turnArticle.querySelector('.spr-sample').hidden ? 'Xem câu mẫu' : 'Ẩn câu mẫu'}</button>
           </div>
         </div>` : ''}`;
       turnArticle.append(response);
-      if (!feedback.aside) turnArticle.querySelector('.spr-use-sample').hidden = true;
       scroll.scrollTop = scroll.scrollHeight;
       const listen = response.querySelector('[data-action="listen-reaction"]');
       reactionAudio.set(listen, feedback.repeat ? [feedback.en, turn.prompt] : [feedback.en]);
       return listen;
     }
 
-    function renderNext(matched) {
-      const lastTurn = currentIndex + 1 === turns.length;
-      footer.innerHTML = `
-        <div class="spr-next-row">
-          ${action('edit', matched ? 'Sửa câu trả lời' : 'Thử trả lời lại', 'edit')}
-          <button type="button" class="spr-primary" data-action="next">${lastTurn ? 'Hoàn thành bài' : 'Lượt tiếp theo'}${icon(lastTurn ? 'check' : 'arrow')}</button>
-        </div>`;
-      footer.querySelector(matched ? '[data-action="next"]' : '[data-action="edit"]').focus({ preventScroll: true });
-    }
-
-    function submitReply() {
+    async function submitReply() {
+      if (advancing || evaluating || finished) return;
       const input = footer.querySelector('textarea');
+      if (!input) return;
       const response = input.value.trim();
       if (!response) {
         setStatus('Nhập câu trả lời để tiếp tục.');
@@ -473,8 +509,34 @@ export const openPractice = (() => {
         return;
       }
       stopMic();
+      stopSpeaking();
       const turn = turns[currentIndex];
-      const feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex]);
+      let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex]);
+      if (!feedback.aside) {
+        evaluating = true;
+        const send = footer.querySelector('.spr-send');
+        send.disabled = true;
+        input.readOnly = true;
+        updateMicAvailability();
+        setStatus('Đang chuẩn bị phản hồi…');
+        try {
+          if ((await aiStatus).evaluation) {
+            setStatus('Đang nhận phản hồi AI…');
+            const ai = await gradeOpenAnswer({ prompt: turn.prompt, answer: response, level: lesson.level,
+              scenario: lesson.intro, reference: turn.answer, signal: controller.signal });
+            feedback = { ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint };
+          }
+        } catch {
+          if (!controller.signal.aborted) setStatus('AI tạm thời chưa phản hồi. Câu trả lời vẫn ở đây để bạn gửi lại.');
+          return;
+        } finally {
+          evaluating = false;
+          send.disabled = false;
+          input.readOnly = false;
+          updateMicAvailability();
+        }
+      }
+      if (controller.signal.aborted || !dialog.open) return;
       const reply = { text: response, feedback };
       const listen = showFeedback(feed.lastElementChild, reply);
       if (feedback.aside) {
@@ -484,14 +546,23 @@ export const openPractice = (() => {
         return;
       }
       attempts[currentIndex] += 1;
+      if (!feedback.matched) {
+        const retry = renderComposer(response);
+        if (voiceMode) speak(feedback.en, listen);
+        else retry.focus({ preventScroll: true });
+        return;
+      }
       records.push(reply);
       updateProgress();
-      renderNext(feedback.matched);
-      if (voiceMode) speak(feedback.en, listen, feedback.matched ? advance : undefined);
+      advancing = true;
+      footer.innerHTML = `<p class="spr-transition" role="status">${currentIndex + 1 === turns.length ? 'Đang tổng kết bài luyện…' : 'Đang chuyển sang lượt tiếp theo…'}</p>`;
+      if (voiceMode) speak(feedback.en, listen, advance);
+      else advanceTimer = setTimeout(advance, 620);
     }
 
     function advance() {
-      if (!dialog.open || finished || !records[currentIndex]) return;
+      if (!advancing || !dialog.open || finished || !records[currentIndex]) return;
+      advancing = false;
       stopSpeaking();
       if (currentIndex + 1 === turns.length) {
         showCompletion();
@@ -504,12 +575,22 @@ export const openPractice = (() => {
     function showCompletion() {
       finished = true;
       updateProgress();
+      const firstPass = attempts.filter(total => total === 1).length;
+      const retryTurns = attempts.flatMap((total, index) => total > 1 ? [turns[index]] : []);
+      const rate = Math.round(firstPass * 100 / turns.length);
+      const evaluated = records.map(reply => reply.feedback.ai).filter(Boolean);
+      const score = evaluated.length === turns.length
+        ? Math.round(evaluated.reduce((sum, grade) => sum + grade.total, 0) / turns.length) : null;
       const summary = document.createElement('section');
       summary.className = 'spr-summary';
       summary.innerHTML = `
         <div class="spr-summary-icon">${icon('check', 30)}</div>
         <h3>Hoàn thành bài luyện!</h3>
-        <p>Bạn đã trả lời ${turns.length} lượt trong bài <strong>${escapeHtml(lesson.title)}</strong>.</p>
+        <p>Đã hoàn thành ${turns.length}/${turns.length} lượt. Khớp ý ở lần đầu ${firstPass}/${turns.length} lượt (${rate}%).</p>
+        ${score === null ? '' : `<p>Điểm AI trung bình của các lượt hoàn thành <strong>${score}/100</strong></p>`}
+        <p>${firstPass === turns.length ? 'Bạn bắt đúng ý của tất cả câu hỏi ngay lần đầu.' : 'Bạn đã thử lại các câu khó cho đến khi hoàn thành.'}</p>
+        ${retryTurns.length ? `<details class="spr-review"><summary>Cấu trúc cần ôn (${retryTurns.length})</summary><ul>${retryTurns.map(turn => `<li><strong lang="en">${escapeHtml(turn.answer)}</strong><span>${escapeHtml(turn.hint)}</span></li>`).join('')}</ul></details>` : ''}
+        ${options.nextTitle ? `<p>Bài tiếp theo gợi ý <strong>${escapeHtml(options.nextTitle)}</strong></p>` : ''}
         <div class="spr-summary-actions">
           ${action('restart', 'Luyện lại', 'replay')}
           <button type="button" class="spr-primary" data-action="close">Về bài học${icon('arrow')}</button>
@@ -518,12 +599,12 @@ export const openPractice = (() => {
       footer.hidden = true;
       scroll.scrollTop = scroll.scrollHeight;
       summary.querySelector('.spr-primary').focus({ preventScroll: true });
-      onComplete?.(lesson, { mode, turns: records.length, matched: records.filter(reply => reply.feedback.matched).length });
+      onComplete?.(lesson, { mode, turns: records.length, matched: records.length, firstPass, rate, score });
     }
 
     dialog.addEventListener('click', event => {
       const button = event.target.closest('button[data-action]');
-      if (!button) return;
+      if (!button || (advancing && button.dataset.action !== 'close')) return;
       const article = button.closest('.spr-turn');
       const index = article ? Number(article.dataset.turn) : currentIndex;
       const turn = turns[index];
@@ -535,7 +616,7 @@ export const openPractice = (() => {
           speak(turn.prompt, button);
           break;
         case 'listen-sample':
-          speak(turn.answer, button);
+          speak(examples(turn)[Number(button.dataset.example)].en, button);
           break;
         case 'listen-reaction':
           speak(reactionAudio.get(button), button);
@@ -565,34 +646,12 @@ export const openPractice = (() => {
         case 'use-sample': {
           const input = footer.querySelector('textarea');
           if (!input || index !== currentIndex) break;
-          input.value = turn.answer;
+          input.value = examples(turn)[Number(button.dataset.example)].en;
           input.focus({ preventScroll: true });
           break;
         }
         case 'mic':
           toggleMic();
-          break;
-        case 'edit': {
-          stopSpeaking();
-          const reply = records.pop();
-          const matched = reply.feedback.matched;
-          const current = feed.lastElementChild;
-          const previousReply = current.querySelector('[data-reply]');
-          if (matched) previousReply.remove();
-          else delete previousReply.dataset.reply;
-          current.querySelector('.spr-use-sample').hidden = false;
-          updateProgress();
-          const input = renderComposer(matched ? reply.text : '');
-          if (voiceMode && !matched) {
-            footer.querySelector('.spr-voice-toggle').focus({ preventScroll: true });
-            break;
-          }
-          input.focus({ preventScroll: true });
-          input.setSelectionRange(input.value.length, input.value.length);
-          break;
-        }
-        case 'next':
-          advance();
           break;
         case 'restart':
           currentIndex = 0;
@@ -620,6 +679,8 @@ export const openPractice = (() => {
       submitReply();
     });
     dialog.addEventListener('close', () => {
+      clearTimeout(advanceTimer);
+      controller.abort();
       stopMic();
       stopSpeaking();
       audio.removeAttribute('src');

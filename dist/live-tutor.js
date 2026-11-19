@@ -1,0 +1,448 @@
+const LIVE_SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+const PCM_RATE = 16000;
+const CAPTURE_PROCESSOR = 'speakroom-microphone';
+const FRAME_SAMPLES = 800;
+
+// The browser and the AudioWorklet load this module in separate contexts.
+if (typeof AudioWorkletProcessor !== 'undefined') {
+  class MicrophoneProcessor extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.ratio = sampleRate / PCM_RATE;
+      this.frame = new Int16Array(FRAME_SAMPLES);
+      this.reset();
+      this.port.onmessage = () => this.reset();
+    }
+
+    reset() {
+      this.remaining = this.ratio;
+      this.sum = 0;
+      this.offset = 0;
+    }
+
+    process(inputs) {
+      const samples = inputs[0]?.[0];
+      if (!samples) return true;
+      for (const sample of samples) {
+        let portion = 1;
+        while (portion > 1e-8) {
+          const weight = Math.min(portion, this.remaining);
+          this.sum += sample * weight;
+          this.remaining -= weight;
+          portion -= weight;
+          if (this.remaining > 1e-8) continue;
+
+          const average = Math.max(-1, Math.min(1, this.sum / this.ratio));
+          this.frame[this.offset++] = Math.round(average * (average < 0 ? 32768 : 32767));
+          this.remaining = this.ratio;
+          this.sum = 0;
+          if (this.offset !== this.frame.length) continue;
+
+          this.port.postMessage(this.frame.buffer, [this.frame.buffer]);
+          this.frame = new Int16Array(FRAME_SAMPLES);
+          this.offset = 0;
+        }
+      }
+      return true;
+    }
+  }
+
+  registerProcessor(CAPTURE_PROCESSOR, MicrophoneProcessor);
+}
+
+const scenarioOptions = [
+  ['', 'Trò chuyện tự do'],
+  ['You are a new classmate. Ask the learner to invent a nickname and a hometown for their character, then talk about interests and an imaginary daily routine.', 'Làm quen và giới thiệu'],
+  ['Role-play as a barista helping the learner order a drink, ask about options and pay.', 'Gọi món ở quán cà phê'],
+  ['Role-play as a traveler who needs help finding the train station.', 'Hỏi và chỉ đường'],
+  ['Role-play as a newly arriving or long-stay hotel guest. The learner works at reception.', 'Nhà hàng & khách sạn'],
+  ['Role-play as an interviewer for a project coordinator job.', 'Phỏng vấn xin việc']
+];
+
+const api = name => new URL(`./api/speakroom-ai/${name}`, import.meta.url);
+
+function encodePcm(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function playPcm(session, { data, mimeType }) {
+  if (!data || !/^audio\/pcm(?:;|$)/i.test(mimeType || '')) return;
+  const rate = Number(mimeType.match(/(?:^|;)\s*rate=(\d+)/i)?.[1]) || 24000;
+  const binary = atob(data);
+  const frames = Math.floor(binary.length / 2);
+  if (!frames || rate < 8000 || rate > 96000) return;
+
+  const buffer = session.context.createBuffer(1, frames, rate);
+  const samples = buffer.getChannelData(0);
+  for (let index = 0; index < frames; index++) {
+    const sample = binary.charCodeAt(index * 2) | (binary.charCodeAt(index * 2 + 1) << 8);
+    samples[index] = ((sample << 16) >> 16) / 32768;
+  }
+
+  const speaker = session.context.createBufferSource();
+  speaker.buffer = buffer;
+  speaker.connect(session.context.destination);
+  speaker.onended = () => {
+    session.speakers.delete(speaker);
+    speaker.disconnect();
+    session.update();
+  };
+  session.nextPlayback = Math.max(session.nextPlayback, session.context.currentTime + 0.025);
+  speaker.start(session.nextPlayback);
+  session.nextPlayback += buffer.duration;
+  session.speakers.add(speaker);
+}
+
+function stopPlayback(session) {
+  for (const speaker of session.speakers) {
+    speaker.onended = null;
+    speaker.stop();
+    speaker.disconnect();
+  }
+  session.speakers.clear();
+  session.nextPlayback = 0;
+}
+
+function sendMessage(session, message) {
+  if (session.socket?.readyState !== WebSocket.OPEN) return false;
+  session.socket.send(JSON.stringify(message));
+  return true;
+}
+
+function releaseSession(session) {
+  session.request.abort();
+  clearTimeout(session.connectionTimeout);
+  clearTimeout(session.expiryTimeout);
+  if (session.socket) {
+    session.socket.onopen = session.socket.onmessage = session.socket.onclose = session.socket.onerror = null;
+    session.socket.close();
+  }
+  session.stream?.getTracks().forEach(track => track.stop());
+  session.source?.disconnect();
+  if (session.capture) {
+    session.capture.onprocessorerror = null;
+    session.capture.port.onmessage = null;
+    session.capture.port.close();
+    session.capture.disconnect();
+  }
+  stopPlayback(session);
+  if (session.context?.state !== 'closed') session.context?.close().catch(() => {});
+}
+
+function microphoneError(error) {
+  if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+    return 'Trình duyệt chưa cấp quyền micrô. Hãy cho phép micrô rồi thử lại.';
+  }
+  if (error.name === 'NotFoundError' || error.name === 'NotReadableError') {
+    return 'Không mở được micrô. Hãy kiểm tra thiết bị đầu vào rồi thử lại.';
+  }
+  return 'Không bắt đầu được phiên. Bạn có thể thử lại hoặc mở bài luyện nói theo tình huống.';
+}
+
+export function renderLiveTutor(container, { openGuided } = {}) {
+  container.innerHTML = `
+    <section class="live-tutor" aria-labelledby="live-tutor-title">
+      <header class="welcome">
+        <h1 id="live-tutor-title">Gia sư AI giọng nói</h1>
+        <p>Trò chuyện tiếng Anh 1:1 và nhận góp ý trong lúc luyện.</p>
+      </header>
+      <div class="live-tutor-grid">
+        <section class="live-session" aria-labelledby="live-setup-title">
+          <div class="live-session-top">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></svg>
+            <p data-live-status role="status">Đang kiểm tra kết nối…</p>
+          </div>
+          <h2 id="live-setup-title">Phiên của bạn</h2>
+          <div class="live-fields">
+            <label>Trình độ
+              <select data-live-level>
+                <option value="beginner">Cơ bản</option><option value="intermediate">Trung cấp</option><option value="advanced">Nâng cao</option>
+              </select>
+            </label>
+            <label>Tình huống<select data-live-scenario></select></label>
+          </div>
+          <p class="live-notice">Gemini xử lý âm thanh và tin nhắn bạn gửi. Hãy dùng tên và thông tin giả khi nhập vai.</p>
+          <div class="live-actions">
+            <button type="button" data-live-start disabled>Bắt đầu nói</button>
+            <button type="button" data-live-mute hidden aria-pressed="false">Tắt micrô</button>
+            <button type="button" data-live-end hidden>Kết thúc</button>
+          </div>
+          <a data-live-guided href="#voice" class="live-guided">Luyện nói theo tình huống →</a>
+        </section>
+        <section class="live-transcript" aria-labelledby="live-transcript-title">
+          <h2 id="live-transcript-title">Nội dung hội thoại</h2>
+          <div data-live-lines class="live-lines" role="log" aria-label="Nội dung hội thoại" aria-live="polite"></div>
+          <p data-live-empty class="live-empty">Lời nói của bạn và gia sư sẽ hiện tại đây.</p>
+          <form data-live-form class="live-text" hidden>
+            <input data-live-text aria-label="Tin nhắn tiếng Anh" placeholder="Hoặc gõ bằng tiếng Anh" maxlength="500" autocomplete="off">
+            <button type="submit">Gửi</button>
+          </form>
+        </section>
+      </div>
+    </section>`;
+
+  const root = container.querySelector('.live-tutor');
+  const status = root.querySelector('[data-live-status]');
+  const level = root.querySelector('[data-live-level]');
+  const scenario = root.querySelector('[data-live-scenario]');
+  const start = root.querySelector('[data-live-start]');
+  const mute = root.querySelector('[data-live-mute]');
+  const end = root.querySelector('[data-live-end]');
+  const lines = root.querySelector('[data-live-lines]');
+  const empty = root.querySelector('[data-live-empty]');
+  const form = root.querySelector('[data-live-form]');
+  const input = root.querySelector('[data-live-text]');
+  for (const [value, label] of scenarioOptions) scenario.add(new Option(label, value));
+
+  if (openGuided) root.querySelector('[data-live-guided]').addEventListener('click', event => {
+    event.preventDefault();
+    openGuided();
+  });
+
+  let session;
+  let disposed = false;
+  let available = false;
+  const availabilityRequest = new AbortController();
+  const decoder = new TextDecoder();
+
+  function setStatus(message, state = '') {
+    if (status.textContent !== message) status.textContent = message;
+    root.dataset.liveState = state;
+  }
+
+  function refreshControls() {
+    start.hidden = Boolean(session);
+    start.disabled = !available;
+    level.disabled = scenario.disabled = Boolean(session);
+    end.hidden = !session;
+    end.textContent = session?.ready ? 'Kết thúc' : 'Hủy';
+    mute.hidden = form.hidden = !session?.ready;
+    mute.setAttribute('aria-pressed', String(Boolean(session?.muted)));
+    mute.textContent = session?.muted ? 'Bật micrô' : 'Tắt micrô';
+    if (session?.ready) {
+      if (session.goingAway) setStatus('Phiên này sắp kết thúc', 'ready');
+      else if (session.speakers.size) setStatus('Gia sư đang nói', 'speaking');
+      else if (session.muted) setStatus('Micrô đang tắt', 'ready');
+      else setStatus('Đang nghe bạn', 'ready');
+    }
+  }
+
+  function stop(message, state = '') {
+    const ending = session;
+    session = undefined;
+    if (ending) releaseSession(ending);
+    if (message) setStatus(message, state);
+    refreshControls();
+  }
+
+  function newLine(role) {
+    const row = document.createElement('article');
+    row.className = `live-line live-line-${role}`;
+    const name = document.createElement('span');
+    name.textContent = role === 'tutor' ? 'Gia sư' : 'Bạn';
+    const content = document.createElement('p');
+    content.lang = 'en';
+    row.append(name, content);
+    lines.append(row);
+    if (lines.children.length > 160) lines.firstElementChild.remove();
+    empty.hidden = true;
+    return content;
+  }
+
+  function addTranscript(current, role, transcription) {
+    if (!transcription) return;
+    if (transcription.text) {
+      const atEnd = lines.scrollHeight - lines.clientHeight - lines.scrollTop < 60;
+      current.entries[role] ||= newLine(role);
+      const paragraph = current.entries[role];
+      const previous = paragraph.textContent;
+      const text = transcription.text;
+      paragraph.textContent = (text.startsWith(previous) ? text : previous + text).slice(0, 8000);
+      if (atEnd) lines.scrollTop = lines.scrollHeight;
+    }
+    if (transcription.finished) current.entries[role] = undefined;
+  }
+
+  function receive(current, event) {
+    if (session !== current) return;
+    let message;
+    try {
+      message = JSON.parse(typeof event.data === 'string' ? event.data : decoder.decode(event.data));
+    } catch {
+      stop('Gia sư trả về dữ liệu âm thanh không đọc được. Bạn có thể thử lại.', 'error');
+      return;
+    }
+    if (message.error) {
+      stop('Không thể kết nối với gia sư lúc này. Bạn có thể thử lại.', 'error');
+      return;
+    }
+    if (message.setupComplete && !current.ready) {
+      clearTimeout(current.connectionTimeout);
+      current.ready = true;
+      refreshControls();
+      sendMessage(current, { realtimeInput: { text: 'Please greet me briefly in English and ask the first question in this conversation practice.' } });
+    }
+    if (message.goAway) {
+      current.goingAway = true;
+      refreshControls();
+    }
+    const content = message.serverContent;
+    if (!content) return;
+    addTranscript(current, 'learner', content.inputTranscription);
+    if (content.interrupted) {
+      stopPlayback(current);
+      current.entries.tutor = undefined;
+    }
+    addTranscript(current, 'tutor', content.outputTranscription);
+    if (!content.interrupted) {
+      try {
+        for (const part of content.modelTurn?.parts || []) {
+          if (part.inlineData) playPcm(current, part.inlineData);
+        }
+      } catch {
+        stop('Không phát được tiếng của gia sư. Bạn có thể bắt đầu lại phiên.', 'error');
+        return;
+      }
+    }
+    if (content.turnComplete) current.entries.tutor = undefined;
+    refreshControls();
+  }
+
+  async function begin() {
+    if (session || disposed || !available) return;
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext || !window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia || !window.WebSocket) {
+      setStatus('Thiết bị hoặc trình duyệt này chưa hỗ trợ trò chuyện bằng micrô.', 'error');
+      return;
+    }
+    const current = {
+      muted: false, ready: false, nextPlayback: 0,
+      entries: {}, speakers: new Set(), request: new AbortController(),
+      update: () => { if (session === current) refreshControls(); }
+    };
+    session = current;
+    refreshControls();
+    setStatus('Đang mở micrô…', 'connecting');
+    try {
+      current.context = new AudioContext({ latencyHint: 'interactive' });
+      await current.context.resume();
+      if (session !== current) return;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      if (session !== current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      current.stream = stream;
+      stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
+        if (session === current) stop('Micrô đã ngắt kết nối. Bạn có thể bắt đầu lại.', 'error');
+      }, { once: true }));
+      setStatus('Đang kết nối gia sư…', 'connecting');
+      await current.context.audioWorklet.addModule(import.meta.url);
+      if (session !== current) return;
+      current.capture = new AudioWorkletNode(current.context, CAPTURE_PROCESSOR, { channelCount: 1, outputChannelCount: [1] });
+      current.source = current.context.createMediaStreamSource(stream);
+      current.source.connect(current.capture).connect(current.context.destination);
+      current.capture.onprocessorerror = () => {
+        if (session === current) stop('Luồng micrô bị gián đoạn. Bạn có thể bắt đầu lại.', 'error');
+      };
+      current.capture.port.onmessage = ({ data }) => {
+        if (session === current && current.ready && !current.muted && current.socket.bufferedAmount < 131072) {
+          sendMessage(current, { realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: encodePcm(data) } } });
+        }
+      };
+      current.connectionTimeout = setTimeout(() => {
+        if (session === current && !current.ready) stop('Kết nối gia sư mất quá nhiều thời gian. Bạn có thể thử lại.', 'error');
+      }, 24000);
+      const response = await fetch(api('live-token'), {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: current.request.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ level: level.value, scenario: scenario.value || undefined })
+      });
+      if (!response.ok) {
+        if (session === current) {
+          stop(response.status === 429
+            ? 'Gemini đang giới hạn lượt sử dụng. Bạn có thể thử lại sau.'
+            : 'Gemini chưa cấp quyền mở phiên nói. Bạn vẫn có thể luyện nói theo tình huống.', 'error');
+        }
+        return;
+      }
+      const grant = await response.json();
+      if (session !== current) return;
+      if (typeof grant.token !== 'string' || !grant.token || typeof grant.model !== 'string' || !grant.model) throw new Error('Token response was incomplete');
+      const expiresIn = Date.parse(grant.expiresAt) - Date.now();
+      if (Number.isFinite(expiresIn)) {
+        if (expiresIn <= 0) throw new Error('Token has expired');
+        current.expiryTimeout = setTimeout(() => {
+          if (session === current) stop('Phiên đã hết thời gian. Bạn có thể mở phiên mới.', 'ready');
+        }, expiresIn);
+      }
+
+      const url = new URL(LIVE_SOCKET);
+      url.searchParams.set('access_token', grant.token);
+      const socket = new WebSocket(url);
+      current.socket = socket;
+      socket.binaryType = 'arraybuffer';
+      socket.onopen = () => {
+        if (session === current) sendMessage(current, { setup: { model: grant.model.startsWith('models/') ? grant.model : `models/${grant.model}` } });
+      };
+      socket.onmessage = event => receive(current, event);
+      socket.onerror = () => {
+        if (session === current) stop('Kết nối gia sư gặp lỗi. Bạn có thể thử lại.', 'error');
+      };
+      socket.onclose = event => {
+        if (session === current) stop('Phiên đã đóng. Bạn có thể bắt đầu phiên mới.', event.wasClean ? '' : 'error');
+      };
+      lines.replaceChildren();
+      empty.hidden = false;
+    } catch (error) {
+      if (session === current) stop(microphoneError(error), 'error');
+    }
+  }
+
+  start.addEventListener('click', begin);
+  end.addEventListener('click', () => stop('Phiên đã kết thúc.'));
+  mute.addEventListener('click', () => {
+    if (!session?.ready) return;
+    session.muted = !session.muted;
+    session.stream.getAudioTracks().forEach(track => { track.enabled = !session.muted; });
+    session.capture.port.postMessage('reset');
+    if (session.muted) sendMessage(session, { realtimeInput: { audioStreamEnd: true } });
+    refreshControls();
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!session?.ready || !text) return;
+    if (sendMessage(session, { realtimeInput: { text } })) {
+      session.entries.learner = undefined;
+      addTranscript(session, 'learner', { text, finished: true });
+      input.value = '';
+    }
+  });
+
+  const handlePageHide = () => stop('Phiên đã kết thúc.');
+  window.addEventListener('pagehide', handlePageHide);
+  fetch(api('status'), { credentials: 'same-origin', cache: 'no-store', signal: availabilityRequest.signal })
+    .then(response => response.ok ? response.json() : {})
+    .then(result => {
+      if (disposed) return;
+      available = result?.configured === true && result?.live === true;
+      setStatus(available ? 'Sẵn sàng kết nối' : 'Gia sư giọng nói chưa được kết nối. Bạn vẫn có thể luyện nói theo tình huống.', available ? 'ready' : 'unavailable');
+      refreshControls();
+    })
+    .catch(() => {
+      if (!disposed) setStatus('Không kiểm tra được kết nối gia sư. Bạn có thể luyện nói theo tình huống.', 'unavailable');
+    });
+
+  return () => {
+    disposed = true;
+    availabilityRequest.abort();
+    window.removeEventListener('pagehide', handlePageHide);
+    stop();
+  };
+}

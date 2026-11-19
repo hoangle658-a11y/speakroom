@@ -1,11 +1,11 @@
-import { lessons as everydayLessons } from './lessons.js';
-import { hospitalityLessons } from './hospitality.js';
+import { lessons, speakingDrills } from './dialogue-catalog.js';
 import { renderListening } from './listening.js';
-import { getGrammarProgress, renderGrammar } from './grammar.js';
+import { escapeHtml, getGrammarProgress, renderGrammar } from './grammar.js';
 import { renderGrammarExam } from './grammar-exam.js';
 import { openPractice } from './practice.js';
+import { renderLiveTutor } from './live-tutor.js';
 
-const lessons = [...everydayLessons, ...hospitalityLessons];
+const practiceItems = [...lessons, ...speakingDrills];
 
 const icons = {
   brand: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="currentColor" stroke="none"/><path d="M8 11h.01m4 0h.01m4 0h.01" stroke="#193b2e" stroke-width="2.2"/>',
@@ -42,12 +42,14 @@ for (const element of document.querySelectorAll('[data-icon]')) {
 
 const main = document.getElementById('main');
 const storageKey = 'speakroom-progress-v1';
-const views = ['chat', 'voice', 'listen', 'grammar', 'exam', 'progress'];
+const views = ['chat', 'voice', 'tutor', 'listen', 'grammar', 'exam', 'progress'];
 const levels = {chat: 'beginner', voice: 'beginner'};
 const tracks = {chat: 'everyday', voice: 'everyday'};
+let speakingView = 'dialogue';
+let visibleDrills = 12;
 const swatches = ['peach', 'yellow', 'blue', 'green', 'violet', 'pink'];
 let cleanupView;
-let progress = { completed: {}, days: [] };
+let progress = { completed: {}, days: [], history: [] };
 
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -55,6 +57,7 @@ try {
 } catch {
   // Practice remains available when browser storage is disabled.
 }
+if (!Array.isArray(progress.history)) progress.history = [];
 
 function localDate(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
@@ -76,9 +79,11 @@ function updateStreak() {
   document.getElementById('streak-label').textContent = streak() + ' ngày liên tiếp';
 }
 
-function complete(lesson, mode) {
+function complete(lesson, mode, result) {
   progress.completed[mode + ':' + lesson.id] = localDate();
   if (!progress.days.includes(localDate())) progress.days.push(localDate());
+  progress.history.unshift({ id: lesson.id, mode, date: localDate(), firstPass: result.firstPass, turns: result.turns, rate: result.rate, score: result.score });
+  progress.history = progress.history.slice(0, 60);
   try { localStorage.setItem(storageKey, JSON.stringify(progress)); } catch {}
   updateStreak();
   const shortcut = main.querySelector('.hero-button');
@@ -90,7 +95,8 @@ function complete(lesson, mode) {
 }
 
 function nextBeginner(mode) {
-  const starters = lessons.filter(lesson => lesson.level === 'beginner' && belongsToTrack(lesson, mode));
+  const items = mode === 'voice' && speakingView === 'drills' ? speakingDrills : lessons;
+  const starters = items.filter(lesson => lesson.level === 'beginner' && belongsToTrack(lesson, mode));
   return starters.find(lesson => !progress.completed[mode + ':' + lesson.id]) || starters[0];
 }
 
@@ -103,8 +109,8 @@ function cardMarkup(lesson, index, mode) {
   return '<button class="lesson-card" type="button" data-lesson="' + lesson.id + '">' +
     '<span class="tile-icon ' + swatches[index % swatches.length] + '">' + icon(lesson.icon, 25) + '</span>' +
     '<span class="card-action">' + icon('arrow', 20) + '</span>' +
-    '<span class="card-title">' + lesson.title + '</span>' +
-    '<span class="card-subtitle">' + lesson.subtitle + '</span>' +
+    '<span class="card-title">' + escapeHtml(lesson.label || lesson.title) + '</span>' +
+    '<span class="card-subtitle"' + (lesson.sourceLessonId ? ' lang="en"' : '') + '>' + escapeHtml(lesson.subtitle) + '</span>' +
     '<span class="card-meta">' + icon('clock', 15) + ' ' + lesson.minutes + ' phút' +
     (done ? '<span class="card-complete">' + icon('check', 14) + ' Đã học</span>' : '') + '</span></button>';
 }
@@ -116,18 +122,31 @@ function updateTopics(mode) {
   for (const button of main.querySelectorAll('[data-track]')) {
     button.setAttribute('aria-pressed', String(button.dataset.track === tracks[mode]));
   }
-  const options = lessons.filter(lesson => lesson.level === levels[mode] && belongsToTrack(lesson, mode));
-  main.querySelector('.lesson-count').textContent = options.length + ' tình huống';
-  main.querySelector('.topic-description').textContent = tracks[mode] === 'hospitality'
+  const drilling = mode === 'voice' && speakingView === 'drills';
+  for (const button of main.querySelectorAll('[data-speaking-view]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.speakingView === speakingView));
+  }
+  const pool = drilling ? speakingDrills : lessons;
+  const options = pool.filter(lesson => lesson.level === levels[mode] && belongsToTrack(lesson, mode));
+  main.querySelector('.lesson-count').textContent = options.length + (drilling ? ' bài luyện ngắn' : ' tình huống');
+  main.querySelector('#topics-title').textContent = drilling ? 'Chọn câu để luyện' : 'Chọn tình huống';
+  main.querySelector('.topic-description').textContent = drilling
+    ? 'Nghe một câu trong tình huống thực tế rồi đáp lại bằng tiếng Anh.' : tracks[mode] === 'hospitality'
     ? 'Nhập vai nhân viên để đón khách mới, phục vụ tại bàn và hỗ trợ khách lưu trú dài ngày.'
     : 'Chọn một chủ đề gần gũi và thử nhập vai.';
   main.querySelector('.hero-button').dataset.lesson = nextBeginner(mode).id;
-  main.querySelector('.lesson-grid').innerHTML = options.map((lesson, index) => cardMarkup(lesson, index, mode)).join('');
+  const shown = drilling ? options.slice(0, visibleDrills) : options;
+  main.querySelector('.lesson-grid').innerHTML = shown.map((lesson, index) => cardMarkup(lesson, index, mode)).join('');
+  const more = main.querySelector('[data-drills-more]');
+  more.hidden = !drilling || shown.length >= options.length;
 }
 
 function start(id, mode) {
-  const lesson = lessons.find(item => item.id === id);
-  if (lesson) openPractice(lesson, () => complete(lesson, mode), { mode });
+  const lesson = practiceItems.find(item => item.id === id);
+  if (!lesson) return;
+  const pool = lesson.sourceLessonId ? speakingDrills : lessons;
+  const next = pool.find(item => item !== lesson && item.level === lesson.level && (item.track || 'everyday') === (lesson.track || 'everyday') && !progress.completed[mode + ':' + item.id]);
+  openPractice(lesson, (_item, result) => complete(lesson, mode, result), { mode, nextTitle: next?.title });
 }
 
 function renderPractice(mode) {
@@ -145,25 +164,39 @@ function renderPractice(mode) {
     '<section class="topics" aria-labelledby="topics-title"><div class="topics-header"><div><div class="section-title"><h2 id="topics-title">Chọn tình huống</h2><span class="lesson-count"></span></div>' +
     '<p class="topic-description"></p></div>' +
     '<div class="segmented" role="group" aria-label="Trình độ"><button type="button" data-level="beginner">Cơ bản</button><button type="button" data-level="advanced">Nâng cao</button></div></div>' +
+    (voice ? '<div class="speaking-tools"><div class="segmented" role="group" aria-label="Dạng bài nói"><button type="button" data-speaking-view="dialogue">Hội thoại 1:1</button><button type="button" data-speaking-view="drills">Luyện từng câu</button></div><span>' + speakingDrills.length + ' bài luyện nói ngắn</span></div>' : '') +
     '<div class="track-selector" role="group" aria-label="Nhóm tình huống">' +
     '<button type="button" data-track="everyday">' + icon('chat', 16) + ' Giao tiếp hằng ngày</button>' +
     '<button type="button" data-track="hospitality">' + icon('briefcase', 16) + ' Nhà hàng &amp; khách sạn</button></div>' +
-    '<div class="lesson-grid"></div></section>';
+    '<div class="lesson-grid"></div><button class="drill-more" type="button" data-drills-more hidden>Xem thêm bài luyện</button></section>';
   updateTopics(mode);
   main.onclick = event => {
     const levelButton = event.target.closest('[data-level]');
     const trackButton = event.target.closest('[data-track]');
+    const speakingButton = event.target.closest('[data-speaking-view]');
     const lessonButton = event.target.closest('[data-lesson]');
     if (levelButton) levels[mode] = levelButton.dataset.level;
     if (trackButton) tracks[mode] = trackButton.dataset.track;
-    if (levelButton || trackButton) updateTopics(mode);
+    if (speakingButton) speakingView = speakingButton.dataset.speakingView;
+    if (levelButton || trackButton || speakingButton) {
+      visibleDrills = 12;
+      updateTopics(mode);
+    }
+    if (event.target.closest('[data-drills-more]')) {
+      const previous = visibleDrills;
+      visibleDrills += 12;
+      updateTopics(mode);
+      main.querySelectorAll('.lesson-card')[previous]?.focus({ preventScroll: true });
+    }
     if (lessonButton) start(lessonButton.dataset.lesson, mode);
   };
 }
 
 function renderProgress() {
   const modes = [{id: 'chat', label: 'Luyện chat', icon: 'chat'}, {id: 'voice', label: 'Luyện nói', icon: 'mic'}];
-  const total = Object.keys(progress.completed).length;
+  const completedKeys = Object.keys(progress.completed);
+  const total = completedKeys.filter(key => !key.startsWith('voice:drill-')).length;
+  const practicedDrills = completedKeys.length - total;
   const grammar = getGrammarProgress();
   main.innerHTML = '<section class="welcome"><h1>Tiến độ của bạn</h1><p>Xem lại các tình huống bạn đã luyện trên trình duyệt này.</p></section>' +
     '<div class="progress-grid">' +
@@ -174,10 +207,19 @@ function renderProgress() {
       const done = lessons.filter(lesson => progress.completed[mode.id + ':' + lesson.id]);
       return '<section class="progress-list"><h2>' + icon(mode.icon, 22) + ' ' + mode.label + '</h2>' +
         (done.length ? '<ul>' + done.map(lesson => '<li>' + icon('check', 16) + ' ' + lesson.title + '</li>').join('') + '</ul>' : '<p>Bạn chưa hoàn thành bài nào ở khu này.</p>') +
+        (mode.id === 'voice' ? '<p>' + practicedDrills + ' bài nói ngắn đã hoàn thành.</p>' : '') +
         '<a href="#' + mode.id + '">Mở khu luyện tập ' + icon('arrow', 17) + '</a></section>';
     }).join('') + '<section class="progress-list"><h2>' + icon('book', 22) + ' Ngữ pháp</h2>' +
     '<p>' + grammar.completed + '/' + grammar.total + ' chủ điểm đã hoàn thành</p>' +
-    '<a href="#grammar">Mở khu ngữ pháp ' + icon('arrow', 17) + '</a></section></div>';
+    '<a href="#grammar">Mở khu ngữ pháp ' + icon('arrow', 17) + '</a></section></div>' +
+    '<section class="progress-list progress-history"><h2>Lịch sử luyện tập</h2>' +
+    (progress.history.length ? '<ul>' + progress.history.slice(0, 8).map(item => {
+      const lesson = practiceItems.find(entry => entry.id === item.id);
+      const mode = item.mode === 'voice' ? 'Luyện nói' : 'Luyện chat';
+      return '<li><strong>' + escapeHtml(lesson?.title || mode) + '</strong><span>' + mode + ' · ' + escapeHtml(item.date) + '</span>' +
+        '<span>Khớp ý lần đầu ' + escapeHtml(item.firstPass) + '/' + escapeHtml(item.turns) + ' (' + escapeHtml(item.rate) + '%)' +
+        (Number.isInteger(item.score) ? ' · AI ' + item.score + '/100' : '') + '</span></li>';
+    }).join('') + '</ul>' : '<p>Kết quả sẽ xuất hiện sau khi bạn hoàn thành bài luyện.</p>') + '</section>';
 }
 
 function route(scroll = false) {
@@ -192,6 +234,7 @@ function route(scroll = false) {
   }
   main.onclick = null;
   if (view === 'listen') cleanupView = renderListening(main);
+  else if (view === 'tutor') cleanupView = renderLiveTutor(main);
   else if (view === 'grammar') cleanupView = renderGrammar(main);
   else if (view === 'exam') cleanupView = renderGrammarExam(main);
   else if (view === 'progress') renderProgress();

@@ -1,3 +1,6 @@
+import { listeningExpansion } from './listening-expansion.js';
+import { gradeOpenAnswer, learningAIStatus } from './learning-ai.js';
+
 const categories = [
   { id: 'all', label: 'Tất cả' },
   { id: 'dialogue', label: 'Hội thoại', icon: 'chat' },
@@ -146,7 +149,17 @@ const films = [
     cue: { seconds: 196, label: '3:16' },
   },
 ];
-const library = [...originals, ...films];
+const library = [...originals, ...listeningExpansion, ...films];
+const levels = [
+  { id: 'beginner', label: 'Cơ bản' },
+  { id: 'intermediate', label: 'Trung cấp' },
+  { id: 'advanced', label: 'Nâng cao' },
+];
+const pageSize = 12;
+const scoreLabels = [
+  ['context', 'Đúng ý', 40], ['grammar', 'Ngữ pháp', 25],
+  ['vocabulary', 'Từ vựng', 20], ['natural', 'Tự nhiên', 15],
+];
 const bars = [18, 26, 41, 29, 50, 78, 61, 42, 69, 86, 57, 35, 50, 26, 43, 21, 13];
 
 const listeningIcons = {
@@ -181,7 +194,7 @@ function card(item) {
       <span class="listen-card-meta"><span>${category.label}</span><span class="listen-meta-dot"></span><span>${item.level}</span></span>
       <strong>${item.title}</strong>
       <span class="listen-card-english" ${item.category === 'film' ? '' : 'lang="en"'}>${item.english}</span>
-      <span class="listen-card-description">${item.description}</span>
+      ${item.description ? `<span class="listen-card-description">${item.description}</span>` : ''}
     </span>
   </button>`;
 }
@@ -197,13 +210,16 @@ function quiz(item) {
     ${item.cue ? `<button type="button" class="listen-quiz-cue">${icon('play', 14)} Nghe từ ${item.cue.label}</button>` : ''}
     <form class="listen-quiz-form" novalidate>
       <label for="listen-quiz-answer">${item.question}</label>
-      <textarea id="listen-quiz-answer" rows="2" maxlength="300" placeholder="Trả lời bằng tiếng Anh hoặc tiếng Việt…" required></textarea>
+      <textarea id="listen-quiz-answer" rows="2" maxlength="300" placeholder="Viết câu trả lời bằng tiếng Anh…" required></textarea>
+      <p class="listen-quiz-mode">Đang kiểm tra chế độ chấm…</p>
       <button type="submit" class="listen-quiz-submit">Kiểm tra câu trả lời</button>
       <p class="listen-quiz-feedback" role="status"></p>
+      <div class="listen-quiz-grade" hidden></div>
     </form>
     <details><summary>Xem đáp án mẫu</summary>
       <p lang="en" data-translate data-translation="${escapeAttribute(vietnamese)}">${english}</p>
       <p>${vietnamese}</p>
+      ${item.evidence ? `<p class="listen-quiz-evidence"><strong>Chi tiết trong bài</strong> <span lang="en" data-translate data-translation="${escapeAttribute(item.lines.at(-1)[2])}">“${item.evidence}”</span></p>` : ''}
     </details>
   </section>`;
 }
@@ -213,30 +229,101 @@ function normalizeAnswer(text) {
     .replace(/[^a-z\d\s:]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function displayGrade(grade, result) {
+  const list = document.createElement('ul');
+  list.className = 'listen-grade-scores';
+  for (const [key, label, max] of scoreLabels) {
+    const line = document.createElement('li');
+    line.textContent = `${label} ${result.scores[key]}/${max}`;
+    list.append(line);
+  }
+  const wording = document.createElement('dl');
+  for (const [label, value] of [['Bạn viết', result.original], ['Bản chỉnh sửa', result.corrected], ['Cách nói tự nhiên', result.natural]]) {
+    if (!value) continue;
+    const term = document.createElement('dt');
+    const answer = document.createElement('dd');
+    term.textContent = label;
+    answer.lang = 'en';
+    answer.textContent = value;
+    wording.append(term, answer);
+  }
+  const explanation = document.createElement('p');
+  explanation.textContent = result.explanationVi;
+  grade.replaceChildren(list, wording, explanation);
+  grade.hidden = false;
+}
+
 function setupQuiz(modal, item) {
   const form = modal.querySelector('.listen-quiz-form');
   const answer = form.querySelector('textarea');
   const feedback = form.querySelector('.listen-quiz-feedback');
-  form.addEventListener('submit', (event) => {
+  const mode = form.querySelector('.listen-quiz-mode');
+  const submit = form.querySelector('.listen-quiz-submit');
+  const grade = form.querySelector('.listen-quiz-grade');
+  const controller = new AbortController();
+  const status = learningAIStatus().catch(() => ({ evaluation: false }));
+  let pending = false;
+  status.then(({ evaluation }) => {
+    mode.textContent = evaluation ? 'AI chấm nội dung và cách diễn đạt.' : 'Kiểm tra theo từ khóa tiếng Anh hoặc tiếng Việt.';
+  });
+  modal.addEventListener('close', () => controller.abort(), { once: true });
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const normalized = normalizeAnswer(answer.value);
+    if (pending) return;
+    const response = answer.value.trim();
+    const normalized = normalizeAnswer(response);
     if (!normalized) {
       feedback.dataset.state = 'hint';
       feedback.textContent = 'Bạn thử nhập một câu trả lời trước nhé.';
       answer.focus();
       return;
     }
-    const matches = item.criteria.filter((criterion) => criterion.test(normalized)).length;
-    feedback.dataset.state = matches === item.criteria.length ? 'success' : 'hint';
-    if (matches === item.criteria.length) {
-      feedback.textContent = 'Đúng ý rồi! Bạn có thể mở đáp án mẫu rồi thử nói lại thành một câu hoàn chỉnh.';
-    } else if (matches) {
-      feedback.textContent = `Bạn nghe được một phần rồi! ${item.listenHint}`;
-    } else {
-      feedback.textContent = `Thử nghe thêm một lần nhé. ${item.listenHint}`;
+    pending = true;
+    submit.disabled = true;
+    grade.hidden = true;
+    feedback.dataset.state = 'waiting';
+    feedback.textContent = 'Đang kiểm tra câu trả lời…';
+    try {
+      const { evaluation } = await status;
+      if (controller.signal.aborted || answer.value.trim() !== response) return;
+      if (evaluation) {
+        const result = await gradeOpenAnswer({
+          prompt: item.question,
+          answer: response,
+          level: levels.find(({ label }) => label === item.level)?.id,
+          scenario: 'English listening comprehension',
+          reference: item.solution,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || answer.value.trim() !== response) return;
+        feedback.dataset.state = result.accepted ? 'success' : 'hint';
+        feedback.textContent = `${result.total}/100 · ${result.accepted ? 'Đúng ý' : 'Cần nghe lại'}${result.reaction ? ` · ${result.reaction}` : ''}`;
+        displayGrade(grade, result);
+        return;
+      }
+      const matches = item.criteria.filter((criterion) => criterion.test(normalized)).length;
+      feedback.dataset.state = matches === item.criteria.length ? 'success' : 'hint';
+      if (matches === item.criteria.length) {
+        feedback.textContent = 'Đúng ý rồi! Bạn có thể mở đáp án mẫu rồi thử nói lại thành một câu hoàn chỉnh.';
+      } else if (matches) {
+        feedback.textContent = `Bạn nghe được một phần rồi! ${item.listenHint}`;
+      } else {
+        feedback.textContent = `Thử nghe thêm một lần nhé. ${item.listenHint}`;
+      }
+    } catch {
+      if (controller.signal.aborted || answer.value.trim() !== response) return;
+      feedback.dataset.state = 'hint';
+      feedback.textContent = 'Chưa nhận được điểm AI. Bạn có thể bấm Kiểm tra câu trả lời để thử lại.';
+    } finally {
+      pending = false;
+      submit.disabled = false;
     }
+
   });
-  answer.addEventListener('input', () => { feedback.textContent = ''; });
+  answer.addEventListener('input', () => {
+    feedback.textContent = '';
+    grade.hidden = true;
+  });
 }
 
 function openItem(item) {
@@ -255,7 +342,7 @@ function openItem(item) {
       <button type="button" class="listen-close" aria-label="Đóng">${icon('close', 22)}</button>
     </header>
     <div class="listen-dialog-body">
-      <p class="listen-dialog-description">${item.description}</p>
+      ${item.description ? `<p class="listen-dialog-description">${item.description}</p>` : ''}
       ${item.media ? `<${mediaTag} src="${item.media}" ${playerAttrs} controls preload="metadata" aria-label="${item.title}">${captions}</${mediaTag}>
       <div class="listen-player-tools">
         <button class="listen-replay" type="button">${icon('replay', 16)} Nghe lại</button>
@@ -316,24 +403,64 @@ export function renderListening(container) {
         <h2 id="listen-hero-heading">Quen tai từng ngày</h2><p>Chọn một bài, nghe thử và xem lời thoại khi cần. Bạn có thể giảm tốc để nghe kỹ hơn.</p></div>
         <div class="listen-wave" aria-hidden="true">${bars.map((height) => `<span style="--listen-bar-height:${height}%"></span>`).join('')}</div>
       </section>
-      <div class="listen-library-header"><h2>Kho luyện nghe</h2>
-        <div class="listen-filters" aria-label="Loại nội dung" role="group">${categories.map(({ id, label }, i) => `<button type="button" data-listen-filter="${id}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>
+      <div class="listen-library-header">
+        <div><h2 id="listen-library-heading" tabindex="-1">Kho luyện nghe</h2><p class="listen-count" role="status"></p></div>
+        <div class="listen-library-controls">
+          <div class="listen-filters" aria-label="Loại nội dung" role="group">${categories.map(({ id, label }, i) => `<button type="button" data-listen-filter="${id}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>
+          <label class="listen-level-label">Trình độ <select class="listen-level"><option value="all">Tất cả</option>${levels.map(({ id, label }) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+        </div>
       </div>
-      <div class="listen-grid" aria-live="polite"></div>
+      <div class="listen-grid"></div>
+      <nav class="listen-pagination" aria-label="Trang bài nghe" hidden>
+        <button type="button" data-listen-page="previous">Trang trước</button>
+        <span></span><button type="button" data-listen-page="next">Trang sau</button>
+      </nav>
     </section>`;
   const grid = container.querySelector('.listen-grid');
   const filters = [...container.querySelectorAll('[data-listen-filter]')];
-  function update(category) {
-    const items = category === 'all' ? library : library.filter((item) => item.category === category);
-    grid.innerHTML = items.length ? items.map(card).join('') : '<p class="listen-empty">Chưa có nội dung trong mục này.</p>';
+  const levelFilter = container.querySelector('.listen-level');
+  const count = container.querySelector('.listen-count');
+  const pagination = container.querySelector('.listen-pagination');
+  const previous = pagination.querySelector('[data-listen-page="previous"]');
+  const next = pagination.querySelector('[data-listen-page="next"]');
+  const pageLabel = pagination.querySelector('span');
+  let category = 'all';
+  let page = 1;
+  function update() {
+    const pickedLevel = levels.find(({ id }) => id === levelFilter.value)?.label;
+    const items = library.filter((item) => (category === 'all' || item.category === category) && (!pickedLevel || item.level === pickedLevel));
+    const pages = Math.max(1, Math.ceil(items.length / pageSize));
+    page = Math.min(pages, Math.max(1, page));
+    const start = (page - 1) * pageSize;
+    grid.innerHTML = items.length ? items.slice(start, start + pageSize).map(card).join('') : '<p class="listen-empty">Chưa có bài nghe phù hợp. Bạn thử chọn trình độ hoặc loại nội dung khác.</p>';
+    count.textContent = items.length ? `${items.length} bài · Đang xem ${start + 1}–${Math.min(start + pageSize, items.length)}` : '0 bài';
+    pagination.hidden = pages === 1;
+    previous.disabled = page === 1;
+    next.disabled = page === pages;
+    pageLabel.textContent = `Trang ${page} / ${pages}`;
     for (const filter of filters) filter.setAttribute('aria-pressed', String(filter.dataset.listenFilter === category));
   }
-  for (const filter of filters) filter.addEventListener('click', () => update(filter.dataset.listenFilter));
+  for (const filter of filters) filter.addEventListener('click', () => {
+    category = filter.dataset.listenFilter;
+    page = 1;
+    update();
+  });
+  levelFilter.addEventListener('change', () => {
+    page = 1;
+    update();
+  });
+  function movePage(by) {
+    page += by;
+    update();
+    container.querySelector('#listen-library-heading').focus();
+  }
+  previous.addEventListener('click', () => movePage(-1));
+  next.addEventListener('click', () => movePage(1));
   grid.addEventListener('click', (event) => {
     const button = event.target.closest('[data-listen-item]');
     if (button) openItem(library.find(({ id }) => id === button.dataset.listenItem));
   });
-  update('all');
+  update();
 }
 
 export { originals };
