@@ -8,6 +8,7 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -46,6 +47,17 @@ PARTNER_VOICES = {
     'hospitality-extension': 'af_kore',
     'hospitality-service-recovery': 'af_sarah',
     'hospitality-restaurant-recovery': 'am_liam',
+    'extra-c-library-study': 'af_sarah',
+    'extra-c-send-package': 'af_kore',
+    'extra-c-laundromat': 'am_liam',
+    'extra-c-city-bike-rental': 'am_echo',
+    'extra-c-roommate-dinner': 'af_bella',
+    'extra-c-hotel-comfort-request': 'am_michael',
+    'extra-c-restaurant-takeout-desk': 'af_heart',
+    'extra-c-accessible-conference': 'af_heart',
+    'extra-c-project-near-miss': 'am_michael',
+    'extra-c-hotel-water-leak': 'af_kore',
+    'extra-c-restaurant-event-count': 'am_liam',
 }
 DEFAULT_VOICES = ('af_heart', 'am_michael', 'af_bella', 'am_liam')
 MODEL_ANSWER_VOICE = 'af_nova'
@@ -68,7 +80,7 @@ def read_lessons(paths):
     return json.loads(result.stdout)
 
 
-def build_index(lessons):
+def build_index(lessons, include_alternatives=False):
     clips = {}
     recordings = {}
     for index, lesson in enumerate(lessons):
@@ -83,6 +95,8 @@ def build_index(lessons):
                 prompts.append(turn['react'])
             prompts.extend(reaction['en'] for reaction in turn.get('reactions', []))
             answers.append(turn['answer'])
+            if include_alternatives:
+                answers.extend(alternative['en'] for alternative in turn.get('alternatives', []))
         index_for_lesson = clips[lesson_id] = {}
         for voice, phrases in ((partner, prompts), (MODEL_ANSWER_VOICE, answers)):
             for text in phrases:
@@ -113,7 +127,7 @@ def render_clip(task):
     samples, rate = renderer.create(text, voice=voice, speed=speed, lang='en-us')
     if len(samples) < rate / 5:
         raise RuntimeError(f'Audio shorter than 200ms for {text!r}')
-    temporary = output.with_suffix('.part.mp3')
+    temporary = output.with_suffix(f'.{os.getpid()}.part.mp3')
     subprocess.run(
         [
             'ffmpeg', '-hide_banner', '-loglevel', 'error', '-threads', '1', '-y',
@@ -132,12 +146,19 @@ def main():
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--lesson-file', type=Path, action='append',
                         help='Repeat to include additional lesson modules.')
+    parser.add_argument('--assets-only', action='store_true',
+                        help='Cache rendered clips without changing the published index.')
+    parser.add_argument('--include-alternatives', action='store_true',
+                        help='Also render each alternative answer.')
     args = parser.parse_args()
-    paths = args.lesson_file or [DIST / 'lessons.js']
-    hospitality = DIST / 'hospitality.js'
-    if not args.lesson_file and hospitality.is_file():
-        paths.append(hospitality)
-    clips, recordings = build_index(read_lessons(paths))
+    catalog = DIST / 'dialogue-catalog.js'
+    if args.lesson_file:
+        paths = args.lesson_file
+    elif catalog.is_file():
+        paths = [catalog]
+    else:
+        paths = [DIST / 'lessons.js', DIST / 'hospitality.js']
+    clips, recordings = build_index(read_lessons(paths), args.include_alternatives)
     voice_directory = DIST / 'voice'
     voice_directory.mkdir(exist_ok=True)
     pending = []
@@ -154,6 +175,9 @@ def main():
             for count, _ in enumerate(executor.map(render_clip, pending), 1):
                 if count % 20 == 0 or count == len(pending):
                     print(f'Generated {count}/{len(pending)} clips.', flush=True)
+
+    if args.assets_only:
+        return 0
 
     manifest = DIST / 'voice-clips.js'
     pending_manifest = manifest.with_suffix('.js.part')
