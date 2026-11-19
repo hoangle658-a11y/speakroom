@@ -177,7 +177,9 @@ export function renderLiveTutor(container, { openGuided } = {}) {
           <div data-live-lines class="live-lines" role="log" aria-label="Nội dung hội thoại" aria-live="polite"></div>
           <p data-live-empty class="live-empty">Lời nói của bạn và gia sư sẽ hiện tại đây.</p>
           <form data-live-form class="live-text" hidden>
-            <input data-live-text aria-label="Tin nhắn tiếng Anh" placeholder="Hoặc gõ bằng tiếng Anh" maxlength="500" autocomplete="off">
+            <label for="live-message">Tin nhắn tiếng Anh</label>
+            <textarea id="live-message" data-live-text rows="3" lang="en-US" placeholder="Gõ tin nhắn bằng tiếng Anh…"
+              maxlength="500" autocomplete="off" spellcheck="true"></textarea>
             <button type="submit">Gửi</button>
           </form>
         </section>

@@ -170,6 +170,7 @@ const listeningIcons = {
   play: '<path d="m9 5 12 7-12 7Z" fill="currentColor" stroke="none"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   replay: '<path d="M3 12a9 9 0 1 1 2.7 6.4M3 12V6m0 6h6"/>',
+  edit: '<path d="M13 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6m-8 1 1-4 8-8 3 3-8 8-4 1Z"/>',
   external: '<path d="M14 4h6v6m0-6-9 9m7 0v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/>',
 };
 
@@ -208,9 +209,17 @@ function quiz(item) {
   return `<section class="listen-quiz" aria-labelledby="listen-quiz-heading">
     <h3 id="listen-quiz-heading">Kiểm tra nghe hiểu</h3>
     ${item.cue ? `<button type="button" class="listen-quiz-cue">${icon('play', 14)} Nghe từ ${item.cue.label}</button>` : ''}
+    <p id="listen-quiz-question" class="listen-quiz-question">${item.question}</p>
     <form class="listen-quiz-form" novalidate>
-      <label for="listen-quiz-answer">${item.question}</label>
-      <textarea id="listen-quiz-answer" rows="2" maxlength="300" placeholder="Viết câu trả lời bằng tiếng Anh…" required></textarea>
+      <label for="listen-quiz-answer">Câu trả lời của bạn</label>
+      <textarea id="listen-quiz-answer" rows="3" maxlength="300" lang="en-US" spellcheck="true" autocorrect="off" autocapitalize="sentences" wrap="soft" aria-describedby="listen-quiz-question listen-quiz-tip" placeholder="Viết câu trả lời bằng tiếng Anh…" required></textarea>
+      <p id="listen-quiz-tip" class="listen-quiz-tip">Bạn có thể sửa chính tả và đọc lại toàn bộ câu trước khi gửi.</p>
+      <details class="listen-answer-review">
+        <summary>Đọc lại câu trả lời</summary>
+        <p class="listen-answer-preview" lang="en-US" hidden></p>
+        <p class="listen-answer-empty">Câu trả lời sẽ xuất hiện sau khi bạn bắt đầu nhập.</p>
+        <button type="button" class="listen-answer-edit" hidden>${icon('edit', 15)} Sửa câu trả lời</button>
+      </details>
       <p class="listen-quiz-mode">Đang kiểm tra chế độ chấm…</p>
       <button type="submit" class="listen-quiz-submit">Kiểm tra câu trả lời</button>
       <p class="listen-quiz-feedback" role="status"></p>
@@ -256,6 +265,9 @@ function displayGrade(grade, result) {
 function setupQuiz(modal, item) {
   const form = modal.querySelector('.listen-quiz-form');
   const answer = form.querySelector('textarea');
+  const preview = form.querySelector('.listen-answer-preview');
+  const empty = form.querySelector('.listen-answer-empty');
+  const edit = form.querySelector('.listen-answer-edit');
   const feedback = form.querySelector('.listen-quiz-feedback');
   const mode = form.querySelector('.listen-quiz-mode');
   const submit = form.querySelector('.listen-quiz-submit');
@@ -263,6 +275,12 @@ function setupQuiz(modal, item) {
   const controller = new AbortController();
   const status = learningAIStatus().catch(() => ({ evaluation: false }));
   let pending = false;
+  function focusAnswer() {
+    answer.focus({ preventScroll: true });
+    answer.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
+  modal.querySelector('.listen-go-answer').addEventListener('click', focusAnswer);
+  edit.addEventListener('click', focusAnswer);
   status.then(({ evaluation }) => {
     mode.textContent = evaluation ? 'AI chấm nội dung và cách diễn đạt.' : 'Kiểm tra theo từ khóa tiếng Anh hoặc tiếng Việt.';
   });
@@ -275,7 +293,7 @@ function setupQuiz(modal, item) {
     if (!normalized) {
       feedback.dataset.state = 'hint';
       feedback.textContent = 'Bạn thử nhập một câu trả lời trước nhé.';
-      answer.focus();
+      focusAnswer();
       return;
     }
     pending = true;
@@ -323,7 +341,38 @@ function setupQuiz(modal, item) {
   answer.addEventListener('input', () => {
     feedback.textContent = '';
     grade.hidden = true;
+    const hasText = Boolean(answer.value.trim());
+    preview.textContent = answer.value;
+    preview.hidden = !hasText;
+    empty.hidden = hasText;
+    edit.hidden = !hasText;
   });
+}
+
+function fitDialogToViewport(modal) {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  function syncPosition() {
+    const top = Math.max(0, viewport.offsetTop);
+    const bottom = Math.max(0, window.innerHeight - viewport.height - top);
+    modal.style.setProperty('--listen-view-top', `${top}px`);
+    modal.style.setProperty('--listen-view-bottom', `${bottom}px`);
+    modal.style.setProperty('--listen-view-height', `${viewport.height}px`);
+  }
+  function onResize() {
+    syncPosition();
+    const active = document.activeElement;
+    if (active?.id === 'listen-quiz-answer' && modal.contains(active)) {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+  syncPosition();
+  viewport.addEventListener('resize', onResize);
+  viewport.addEventListener('scroll', syncPosition);
+  modal.addEventListener('close', () => {
+    viewport.removeEventListener('resize', onResize);
+    viewport.removeEventListener('scroll', syncPosition);
+  }, { once: true });
 }
 
 function openItem(item) {
@@ -339,7 +388,10 @@ function openItem(item) {
     <header class="listen-dialog-top">
       <div><span class="listen-dialog-kicker">${icon(category.icon, 17)} ${category.label} · ${item.level}</span>
       <h2 id="listen-dialog-heading">${item.title}</h2><p ${film ? '' : 'lang="en"'}>${item.english}</p></div>
-      <button type="button" class="listen-close" aria-label="Đóng">${icon('close', 22)}</button>
+      <div class="listen-dialog-actions">
+        ${item.question ? `<button type="button" class="listen-go-answer" aria-label="Đến ô nhập câu trả lời">${icon('edit', 15)} Trả lời</button>` : ''}
+        <button type="button" class="listen-close" aria-label="Đóng" autofocus>${icon('close', 22)}</button>
+      </div>
     </header>
     <div class="listen-dialog-body">
       ${item.description ? `<p class="listen-dialog-description">${item.description}</p>` : ''}
@@ -392,6 +444,7 @@ function openItem(item) {
   });
   if (item.question) setupQuiz(modal, item);
   modal.showModal();
+  fitDialogToViewport(modal);
 }
 
 export function renderListening(container) {

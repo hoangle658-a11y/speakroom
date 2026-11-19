@@ -316,22 +316,24 @@ function questionMarkup(id, index) {
   const question = bank.get(id);
   const answer = run.answers[id] || '';
   const number = index + 1;
+  const promptId = 'exam-prompt-' + number;
   const prompt = `<span class="exam-question-head"><span class="exam-number" aria-label="Câu ${number}">${number}</span>
     <span class="exam-topic">${question.kind === 'choice' ? 'Trắc nghiệm' : 'Điền đáp án'}</span></span>
-    <span class="exam-prompt">${escapeHtml(question.prompt)}</span>`;
+    <span class="exam-prompt" id="${promptId}">${escapeHtml(question.prompt)}</span>`;
   if (question.kind === 'choice') {
-    return `<fieldset id="exam-question-${number}" class="exam-question" tabindex="-1">
-      <legend>${prompt}</legend>
+    return `<div id="exam-question-${number}" class="exam-question" role="group" aria-labelledby="${promptId}" tabindex="-1">
+      ${prompt}
       <div class="exam-options">${question.options.map((option, optionIndex) => `<label class="exam-option">
         <input type="radio" name="${id}" data-exam-answer="${id}" value="${escapeHtml(option)}" ${answer === option ? 'checked' : ''}>
-        <span class="exam-option-letter" aria-hidden="true">${'ABCD'[optionIndex]}</span>
-        <span lang="en">${escapeHtml(option)}</span></label>`).join('')}</div>
-    </fieldset>`;
+        <span class="exam-option-letter" aria-hidden="true">${String.fromCharCode(65 + optionIndex)}</span>
+        <span class="exam-option-text" lang="en">${escapeHtml(option)}</span></label>`).join('')}</div>
+    </div>`;
   }
   return `<div id="exam-question-${number}" class="exam-question" tabindex="-1">
-    <label for="exam-answer-${id}">${prompt}</label>
-    <input id="exam-answer-${id}" class="exam-text" type="text" lang="en" data-exam-answer="${id}"
-      value="${escapeHtml(answer)}" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Điền phần còn thiếu">
+    <label class="exam-text-label" for="exam-answer-${id}">${prompt}</label>
+    <textarea id="exam-answer-${id}" class="exam-text" lang="en-US" data-exam-answer="${id}" rows="2"
+      maxlength="160" autocomplete="off" autocorrect="off" spellcheck="true" placeholder="Điền phần còn thiếu">
+${escapeHtml(answer)}</textarea>
   </div>`;
 }
 
@@ -406,6 +408,23 @@ function resultMarkup(result) {
 
 export function renderGrammarExam(container) {
   let tick;
+  const nativeTextSizing = window.CSS?.supports('field-sizing', 'content');
+
+  function sizeTextAnswer(field) {
+    if (nativeTextSizing || !field.matches('textarea.exam-text')) return;
+    field.style.height = 'auto';
+    field.style.height = (field.scrollHeight + field.offsetHeight - field.clientHeight) + 'px';
+  }
+
+  function sizeTextAnswers() {
+    container.querySelectorAll('textarea.exam-text').forEach(sizeTextAnswer);
+  }
+
+  function scrollToAnswer(target) {
+    const header = container.querySelector('.exam-run-head');
+    target.style.scrollMarginTop = (Math.ceil(header.getBoundingClientRect().height) + 10) + 'px';
+    target.scrollIntoView({ block: 'start' });
+  }
 
   function applyReviewFilters(status, topic) {
     if (!review) return;
@@ -445,7 +464,10 @@ export function renderGrammarExam(container) {
   function render(focus = false) {
     window.clearInterval(tick);
     container.innerHTML = run ? runMarkup() : review ? resultMarkup(review) : homeMarkup();
-    if (run) tick = window.setInterval(updateClock, 250);
+    if (run) {
+      if (!nativeTextSizing) sizeTextAnswers();
+      tick = window.setInterval(updateClock, 250);
+    }
     if (focus) {
       container.querySelector('h1').focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -491,7 +513,7 @@ export function renderGrammarExam(container) {
     } else if (button.dataset.examGoto) {
       const question = container.querySelector('#exam-question-' + button.dataset.examGoto);
       question.focus({ preventScroll: true });
-      question.scrollIntoView({ block: 'start' });
+      scrollToAnswer(question);
     }
   }
 
@@ -508,6 +530,7 @@ export function renderGrammarExam(container) {
       finish();
       return;
     }
+    sizeTextAnswer(event.target);
     run.answers[id] = event.target.value;
     saveSession();
     const count = answeredCount();
@@ -526,20 +549,42 @@ export function renderGrammarExam(container) {
     finish();
   }
 
+  function onAnswerFocus(event) {
+    if (!run || !event.target.hasAttribute('data-exam-answer')) return;
+    const header = container.querySelector('.exam-run-head');
+    const answer = event.target.closest('.exam-option') || event.target;
+    if (answer.getBoundingClientRect().top < header.getBoundingClientRect().bottom + 8) {
+      scrollToAnswer(answer);
+    }
+  }
+
+  function onViewportResize() {
+    const field = document.activeElement;
+    const viewport = window.visualViewport;
+    if (!run || !viewport || !field?.matches('textarea.exam-text') || !container.contains(field)) return;
+    if (field.getBoundingClientRect().bottom > viewport.offsetTop + viewport.height - 12) scrollToAnswer(field);
+  }
+
   scheduleDeadline();
   render();
   notify = () => render(true);
   container.addEventListener('click', onClick);
   container.addEventListener('input', onAnswer);
   container.addEventListener('change', onReviewTopicChange);
+  container.addEventListener('focusin', onAnswerFocus);
   container.addEventListener('submit', onSubmit);
+  window.visualViewport?.addEventListener('resize', onViewportResize);
+  if (!nativeTextSizing) window.addEventListener('resize', sizeTextAnswers);
   return () => {
     window.clearInterval(tick);
     notify = null;
     container.removeEventListener('click', onClick);
     container.removeEventListener('input', onAnswer);
     container.removeEventListener('change', onReviewTopicChange);
+    container.removeEventListener('focusin', onAnswerFocus);
     container.removeEventListener('submit', onSubmit);
+    window.visualViewport?.removeEventListener('resize', onViewportResize);
+    if (!nativeTextSizing) window.removeEventListener('resize', sizeTextAnswers);
   };
 }
 

@@ -103,9 +103,9 @@ function fieldMarkup(exercise, index) {
   const language = /[^\x00-\x7F]/u.test(exercise.prompt.replace(/[‘’“”—–]/g, '')) ? 'vi' : 'en';
   const prompt = `<span class="grammar-question-number">${index + 1}</span><span lang="${language}">${escapeHtml(exercise.prompt)}</span>`;
   if (exercise.kind === 'choice') {
-    return `<fieldset class="grammar-question" data-question="${index}">
-      <legend>${prompt}</legend>
-      <div class="grammar-options">
+    return `<div class="grammar-question" data-question="${index}">
+      <p class="grammar-question-label" id="gq-prompt-${index}">${prompt}</p>
+      <div class="grammar-options" role="radiogroup" aria-labelledby="gq-prompt-${index}">
         ${exercise.options.map((option, optionIndex) => `<label class="grammar-option">
           <input type="radio" name="gq-${index}" value="${escapeHtml(option)}" required>
           <span class="grammar-option-letter" aria-hidden="true">${String.fromCharCode(65 + optionIndex)}</span>
@@ -113,13 +113,13 @@ function fieldMarkup(exercise, index) {
         </label>`).join('')}
       </div>
       <div class="grammar-feedback" hidden></div>
-    </fieldset>`;
+    </div>`;
   }
 
   return `<div class="grammar-question" data-question="${index}">
     <label class="grammar-question-label" for="gq-${index}">${prompt}</label>
-    <input id="gq-${index}" name="gq-${index}" type="text" inputmode="text"
-      lang="en" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Nhập câu trả lời bằng tiếng Anh" required>
+    <textarea id="gq-${index}" name="gq-${index}" rows="3" lang="en-US" autocomplete="off"
+      autocapitalize="none" autocorrect="off" spellcheck="true" placeholder="Nhập câu trả lời bằng tiếng Anh" required></textarea>
     <div class="grammar-feedback" hidden></div>
   </div>`;
 }
@@ -178,12 +178,13 @@ function checkAnswers(form, topic) {
     if (correct) score += 1;
 
     const field = form.querySelector('[data-question="' + index + '"]');
-    for (const input of field.querySelectorAll('input')) {
-      input.disabled = true;
+    for (const input of field.querySelectorAll('input, textarea')) {
       if (input.type === 'radio') {
+        input.disabled = true;
         input.closest('label').classList.toggle('is-correct', accepted.includes(normalizeAnswer(input.value)));
         input.closest('label').classList.toggle('is-incorrect', input.checked && !correct);
       } else {
+        input.readOnly = true;
         input.setAttribute('aria-invalid', String(!correct));
       }
     }
@@ -262,7 +263,7 @@ export function renderGrammar(container) {
       const replacement = document.createElement('div');
       replacement.innerHTML = topicMarkup(topic);
       button.closest('.grammar-form').replaceWith(replacement.querySelector('.grammar-form'));
-      container.querySelector('.grammar-form input')?.focus();
+      container.querySelector('.grammar-form input, .grammar-form textarea')?.focus();
     }
   }
 

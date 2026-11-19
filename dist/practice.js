@@ -186,6 +186,28 @@ export const openPractice = (() => {
       scroll.scrollTop += top - 12;
     }
 
+    function fitDraft(input = footer.querySelector('textarea')) {
+      if (!input) return;
+      const previousScroll = input.scrollTop;
+      input.style.height = 'auto';
+      input.style.height = `${input.scrollHeight}px`;
+      input.scrollTop = previousScroll;
+    }
+
+    function setDraft(input, value) {
+      input.value = value;
+      fitDraft(input);
+    }
+
+    function syncViewport() {
+      const viewport = window.visualViewport;
+      const height = viewport?.height ?? window.innerHeight;
+      dialog.style.setProperty('--spr-visible-height', `${Math.round(height)}px`);
+      dialog.style.setProperty('--spr-visible-top', `${Math.round(viewport?.offsetTop ?? 0)}px`);
+      dialog.classList.toggle('spr-dialog-compact', height < 450);
+      fitDraft();
+    }
+
     function renderComposer(value = '') {
       footer.innerHTML = `
         <form class="spr-composer">
@@ -195,18 +217,18 @@ export const openPractice = (() => {
             </button>
             <p id="spr-voice-status" class="spr-live-status" role="status">${voiceReady}</p>
           </div>` : ''}
-          <label for="spr-response">${voiceMode ? 'Hoặc gõ câu trả lời' : 'Đến lượt bạn trả lời'}</label>
+          <label for="spr-response">Câu trả lời của bạn</label>
           <div class="spr-composer-input">
-            <textarea id="spr-response" lang="en" rows="1" maxlength="600" placeholder="Gõ câu trả lời bằng tiếng Anh…" required></textarea>
-            <button type="submit" class="spr-send" aria-label="Gửi câu trả lời" title="Gửi câu trả lời">${icon('send', 21)}</button>
+            <textarea id="spr-response" lang="en-US" rows="3" maxlength="600" spellcheck="true" autocorrect="off" autocapitalize="sentences" enterkeyhint="enter" placeholder="Gõ câu trả lời bằng tiếng Anh…" required></textarea>
+            <button type="submit" class="spr-send" aria-label="Gửi câu trả lời" title="Gửi câu trả lời"><span>Gửi</span>${icon('send', 19)}</button>
           </div>
           ${voiceMode ? '' : `<div class="spr-composer-meta">
             <span class="spr-status" role="status"></span>
-            <span class="spr-shortcut">Enter để gửi</span>
+            <span class="spr-shortcut">Ctrl+Enter hoặc ⌘+Enter để gửi</span>
           </div>`}
         </form>`;
       const input = footer.querySelector('textarea');
-      input.value = value;
+      setDraft(input, value);
       return input;
     }
 
@@ -264,6 +286,10 @@ export const openPractice = (() => {
     function resetMic() {
       listening = false;
       recognition = null;
+      const input = footer.querySelector('textarea');
+      const send = footer.querySelector('.spr-send');
+      if (input) input.readOnly = evaluating;
+      if (send) send.disabled = evaluating;
       const button = footer.querySelector('.spr-voice-toggle');
       if (button) {
         button.setAttribute('aria-pressed', 'false');
@@ -274,12 +300,18 @@ export const openPractice = (() => {
     function stopMic() {
       const capture = recognition;
       resetMic();
-      capture?.abort();
+      if (capture) {
+        capture.abort();
+        setStatus(footer.querySelector('textarea')?.value.trim()
+          ? 'Bạn có thể sửa bản chép lời rồi bấm Gửi.'
+          : voiceReady);
+      }
     }
 
     function toggleMic() {
       if (playback || advancing || evaluating || finished) return;
       if (listening) {
+        setStatus('Đang hoàn tất bản chép lời…');
         recognition.stop();
         return;
       }
@@ -290,7 +322,7 @@ export const openPractice = (() => {
       const input = footer.querySelector('textarea');
       if (!input) return;
       const button = footer.querySelector('.spr-voice-toggle');
-      const prefix = input.value.trim();
+      const prefix = input.value;
       let capture;
       try {
         capture = new SpeechRecognition();
@@ -298,7 +330,7 @@ export const openPractice = (() => {
         setStatus('Chưa thể bật micro. Bạn có thể gõ câu trả lời.');
         return;
       }
-      let heardWords = false;
+      const send = footer.querySelector('.spr-send');
       recognition = capture;
       capture.lang = 'en-US';
       capture.interimResults = true;
@@ -311,8 +343,8 @@ export const openPractice = (() => {
       capture.onresult = event => {
         if (recognition !== capture) return;
         const spoken = Array.from(event.results).map(result => result[0].transcript.trim()).join(' ');
-        heardWords = Array.from(event.results).some(result => result.isFinal && result[0].transcript.trim());
-        input.value = [prefix, spoken].filter(Boolean).join(' ').slice(0, input.maxLength);
+        const separator = spoken && /\S$/.test(prefix) ? ' ' : '';
+        setDraft(input, (prefix + separator + spoken).slice(0, input.maxLength));
       };
       capture.onerror = event => {
         if (recognition !== capture) return;
@@ -328,16 +360,15 @@ export const openPractice = (() => {
       capture.onend = () => {
         if (recognition !== capture) return;
         resetMic();
-        if (heardWords) {
-          setStatus(voiceReady);
-          submitReply();
-          return;
-        }
-        setStatus('Chưa nhận được câu trả lời. Bạn có thể nói lại hoặc gõ.');
+        setStatus(input.value !== prefix
+          ? 'Bạn có thể sửa bản chép lời rồi bấm Gửi.'
+          : 'Chưa nhận được câu trả lời. Bạn có thể nói lại hoặc gõ.');
       };
       try {
-        capture.start();
         listening = true;
+        input.readOnly = true;
+        send.disabled = true;
+        capture.start();
       } catch {
         resetMic();
         setStatus('Chưa thể bật micro. Bạn có thể gõ câu trả lời.');
@@ -499,7 +530,7 @@ export const openPractice = (() => {
     }
 
     async function submitReply() {
-      if (advancing || evaluating || finished) return;
+      if (listening || advancing || evaluating || finished) return;
       const input = footer.querySelector('textarea');
       if (!input) return;
       const response = input.value.trim();
@@ -540,7 +571,7 @@ export const openPractice = (() => {
       const reply = { text: response, feedback };
       const listen = showFeedback(feed.lastElementChild, reply);
       if (feedback.aside) {
-        input.value = '';
+        setDraft(input, '');
         if (voiceMode) speak(reactionAudio.get(listen), listen);
         else input.focus({ preventScroll: true });
         return;
@@ -645,8 +676,12 @@ export const openPractice = (() => {
         }
         case 'use-sample': {
           const input = footer.querySelector('textarea');
-          if (!input || index !== currentIndex) break;
-          input.value = examples(turn)[Number(button.dataset.example)].en;
+          if (!input || index !== currentIndex || evaluating) break;
+          if (listening) {
+            stopMic();
+            setStatus(voiceReady);
+          }
+          setDraft(input, examples(turn)[Number(button.dataset.example)].en);
           input.focus({ preventScroll: true });
           break;
         }
@@ -673,10 +708,14 @@ export const openPractice = (() => {
       event.preventDefault();
       submitReply();
     });
+    dialog.addEventListener('input', event => {
+      if (event.target.id === 'spr-response') fitDraft(event.target);
+    });
     dialog.addEventListener('keydown', event => {
-      if (event.target.id !== 'spr-response' || event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+      if (event.target.id !== 'spr-response' || event.key !== 'Enter' ||
+          !(event.ctrlKey || event.metaKey) || event.isComposing) return;
       event.preventDefault();
-      submitReply();
+      event.target.form.requestSubmit();
     });
     dialog.addEventListener('close', () => {
       clearTimeout(advanceTimer);
@@ -690,6 +729,11 @@ export const openPractice = (() => {
     }, { once: true });
 
     document.body.append(dialog);
+    const viewportOptions = { signal: controller.signal };
+    window.addEventListener('resize', syncViewport, viewportOptions);
+    window.visualViewport?.addEventListener('resize', syncViewport, viewportOptions);
+    window.visualViewport?.addEventListener('scroll', syncViewport, viewportOptions);
+    syncViewport();
     dialog.showModal();
     renderTurn();
     close.focus({ preventScroll: true });
