@@ -158,14 +158,19 @@ export const openPractice = (() => {
     const reactionAudio = new WeakMap();
     const clips = voiceClips[lesson.sourceLessonId || lesson.id];
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const voiceReady = SpeechRecognition
-      ? 'Đến lượt bạn. Nhấn micro và trả lời bằng tiếng Anh.'
-      : 'Trình duyệt chưa hỗ trợ nhận dạng giọng nói. Bạn có thể gõ câu trả lời.';
+    const mediaDevices = window.navigator.mediaDevices;
+    const canRecord = Boolean(mediaDevices?.getUserMedia && window.MediaRecorder && window.URL.createObjectURL);
+    const inFrame = window.top !== window.self;
+    const permissionsPolicy = document.permissionsPolicy ?? document.featurePolicy;
+    const policyBlocked = permissionsPolicy?.allowsFeature?.('microphone') === false;
+    const micBlocked = window.isSecureContext === false || policyBlocked;
     let currentIndex = 0;
     let records = [];
     let attempts = Array(turns.length).fill(0);
-    let recognition = null;
-    let listening = false;
+    let micMode = SpeechRecognition ? 'speech' : 'record';
+    let capture = null;
+    let recording = null;
+    let transcription = null;
     let playback = null;
     let advancing = false;
     let evaluating = false;
@@ -212,10 +217,22 @@ export const openPractice = (() => {
       footer.innerHTML = `
         <form class="spr-composer">
           ${voiceMode ? `<div class="spr-voice-panel">
-            <button type="button" class="spr-voice-toggle" data-action="mic" aria-pressed="false" aria-describedby="spr-voice-status" ${SpeechRecognition && !playback ? '' : 'disabled'}>
-              ${icon('mic', 24)}<span>Bắt đầu nói</span>
-            </button>
-            <p id="spr-voice-status" class="spr-live-status" role="status">${voiceReady}</p>
+            <div class="spr-mic-actions">
+              <button type="button" class="spr-voice-toggle" data-action="mic" aria-pressed="false" aria-describedby="spr-voice-status">
+                ${icon('mic', 24)}<span></span>
+              </button>
+              <button type="button" class="spr-record-mode" data-action="mic-mode" aria-describedby="spr-voice-status" hidden></button>
+            </div>
+            <p id="spr-voice-status" class="spr-live-status" role="status"></p>
+            <a class="spr-mic-help-link" target="_blank" rel="noopener" hidden>Mở Speakroom ở tab riêng</a>
+          </div>
+          <div class="spr-recording-preview" hidden>
+            <strong class="spr-recording-label">Bản thu của bạn</strong>
+            <audio controls preload="metadata" aria-label="Nghe lại bản thu của bạn"></audio>
+            <div class="spr-recording-actions">
+              <button type="button" class="spr-text-button" data-action="transcribe" title="Lần đầu có thể cần tải bộ nhận dạng về thiết bị">Chép lời bản thu</button>
+              <button type="button" class="spr-text-button" data-action="discard-recording">Xóa bản thu</button>
+            </div>
           </div>` : ''}
           <label for="spr-response">Câu trả lời của bạn</label>
           <div class="spr-composer-input">
@@ -229,6 +246,11 @@ export const openPractice = (() => {
         </form>`;
       const input = footer.querySelector('textarea');
       setDraft(input, value);
+      if (voiceMode) {
+        setStatus(readyMicStatus());
+        showRecording();
+        if (policyBlocked && inFrame) revealMicHelpLink();
+      }
       return input;
     }
 
@@ -283,95 +305,296 @@ export const openPractice = (() => {
       if (status) status.textContent = message;
     }
 
-    function resetMic() {
-      listening = false;
-      recognition = null;
+    function readyMicStatus() {
+      if (policyBlocked) return inFrame
+        ? 'Khung này đang chặn mic. Hãy mở Speakroom ở tab riêng hoặc gõ câu trả lời.'
+        : 'Trang này đang chặn quyền mic. Bạn vẫn có thể gõ câu trả lời.';
+      if (window.isSecureContext === false) return 'Cần mở Speakroom qua HTTPS để dùng mic. Bạn vẫn có thể gõ câu trả lời.';
+      if (!SpeechRecognition && !canRecord) return 'Trình duyệt này chưa hỗ trợ mic trong bài luyện. Bạn có thể gõ câu trả lời.';
+      if (recording) return 'Bạn có thể nghe lại hoặc chép lời từ bản thu bên dưới.';
+      if (micMode === 'record') return 'Nhấn để thu âm, rồi dừng và nghe lại. Bản thu chỉ giữ trong lượt luyện này.';
+      return 'Nói bằng tiếng Anh. Bạn có thể sửa bản chép lời trước khi gửi.';
+    }
+
+    function revealMicHelpLink() {
+      const link = footer.querySelector('.spr-mic-help-link');
+      if (!link || !inFrame) return;
+      const url = new URL(window.location.href);
+      url.hash = 'voice';
+      link.href = url.href;
+      link.hidden = false;
+    }
+
+    function updateMicAvailability() {
+      const button = footer.querySelector('.spr-voice-toggle');
+      if (!button) return;
+      const locked = Boolean(playback || evaluating || transcription || advancing || finished);
+      const alternative = footer.querySelector('.spr-record-mode');
+      button.disabled = micBlocked || locked || capture?.phase === 'stopping' || (!SpeechRecognition && !canRecord);
+      button.setAttribute('aria-pressed', String(capture?.phase === 'active'));
+      button.querySelector('span').textContent = capture?.phase === 'starting'
+        ? 'Hủy mở mic'
+        : capture?.phase === 'stopping'
+          ? 'Đang xử lý…'
+          : capture
+            ? (capture.kind === 'record' ? 'Dừng thu âm' : 'Dừng nói')
+            : (micMode === 'record' ? 'Bắt đầu thu âm' : 'Bắt đầu nói');
+      alternative.hidden = micBlocked || !SpeechRecognition || !canRecord;
+      alternative.disabled = locked || Boolean(capture);
+      alternative.textContent = micMode === 'record' ? 'Thử chép lời trực tiếp' : 'Chỉ thu âm';
       const input = footer.querySelector('textarea');
       const send = footer.querySelector('.spr-send');
-      if (input) input.readOnly = evaluating;
-      if (send) send.disabled = evaluating;
-      const button = footer.querySelector('.spr-voice-toggle');
-      if (button) {
-        button.setAttribute('aria-pressed', 'false');
-        button.querySelector('span').textContent = 'Bắt đầu nói';
+      if (input) input.readOnly = evaluating || capture?.kind === 'speech';
+      if (send) send.disabled = evaluating || Boolean(capture);
+      const transcribeButton = footer.querySelector('[data-action="transcribe"]');
+      if (transcribeButton) {
+        transcribeButton.disabled = locked || Boolean(capture) || Boolean(recording?.transcribed);
+        transcribeButton.textContent = recording?.transcribed ? 'Đã chép lời' : 'Chép lời bản thu';
       }
+    }
+
+    function finishCapture(active, message) {
+      if (capture !== active) return;
+      capture = null;
+      updateMicAvailability();
+      setStatus(message);
     }
 
     function stopMic() {
-      const capture = recognition;
-      resetMic();
-      if (capture) {
-        capture.abort();
-        setStatus(footer.querySelector('textarea')?.value.trim()
-          ? 'Bạn có thể sửa bản chép lời rồi bấm Gửi.'
-          : voiceReady);
+      const active = capture;
+      if (!active) return;
+      finishCapture(active, readyMicStatus());
+      try { active.cancel?.(); } catch {}
+    }
+
+    function micError(error, kind) {
+      const code = error?.name || error?.error;
+      if (['NotAllowedError', 'PermissionDeniedError', 'SecurityError', 'not-allowed'].includes(code)) {
+        revealMicHelpLink();
+        return 'Chưa được cấp quyền mic. Hãy cho phép Micrô trong cài đặt của trang rồi thử lại.';
+      }
+      if (['NotFoundError', 'DevicesNotFoundError', 'audio-capture'].includes(code)) {
+        return 'Không tìm thấy mic. Hãy kiểm tra kết nối hoặc chọn mic khác trong cài đặt thiết bị.';
+      }
+      if (['NotReadableError', 'TrackStartError', 'AbortError'].includes(code)) {
+        return 'Không mở được mic. Hãy kiểm tra xem ứng dụng khác có đang dùng mic rồi thử lại.';
+      }
+      if (code === 'no-speech') return 'Chưa nghe thấy tiếng nói. Hãy nói gần mic hơn rồi thử lại.';
+      if (code === 'aborted') return readyMicStatus();
+      if (kind === 'speech' && canRecord) {
+        micMode = 'record';
+        return 'Chép lời trực tiếp chưa hoạt động. Bấm Bắt đầu thu âm để ghi và nghe lại giọng của bạn.';
+      }
+      if (kind === 'speech') return 'Chưa thể chép lời. Hãy thử lại hoặc gõ câu trả lời.';
+      return 'Chưa thu âm được. Hãy thử lại hoặc gõ câu trả lời.';
+    }
+
+    function appendDraft(input, prefix, text) {
+      const separator = text && /\S$/.test(prefix) ? ' ' : '';
+      setDraft(input, (prefix + separator + text).slice(0, input.maxLength));
+    }
+
+    function startRecognition() {
+      const input = footer.querySelector('textarea');
+      const prefix = input.value;
+      const active = { kind: 'speech', phase: 'starting' };
+      capture = active;
+      updateMicAvailability();
+      setStatus('Đang mở mic. Hãy cho phép truy cập nếu trình duyệt hỏi.');
+      try {
+        const recognizer = new SpeechRecognition();
+        active.cancel = () => recognizer.abort();
+        active.stop = () => recognizer.stop();
+        recognizer.lang = 'en-US';
+        recognizer.interimResults = true;
+        recognizer.onstart = () => {
+          if (capture !== active || active.phase !== 'starting') return;
+          active.phase = 'active';
+          updateMicAvailability();
+          setStatus('Đang nghe. Hãy nói bằng tiếng Anh, rồi bấm Dừng nói.');
+        };
+        recognizer.onresult = event => {
+          if (capture !== active || !dialog.open) return;
+          const text = Array.from(event.results).map(result => result[0].transcript.trim()).filter(Boolean).join(' ');
+          appendDraft(input, prefix, text);
+        };
+        recognizer.onerror = event => {
+          if (capture === active) finishCapture(active, micError(event, 'speech'));
+        };
+        recognizer.onend = () => {
+          if (capture !== active) return;
+          finishCapture(active, input.value !== prefix
+            ? 'Bạn có thể sửa bản chép lời rồi bấm Gửi.'
+            : 'Chưa nhận được câu trả lời. Bạn có thể nói lại hoặc gõ.');
+        };
+        recognizer.start();
+      } catch (error) {
+        finishCapture(active, micError(error, 'speech'));
       }
     }
 
-    function toggleMic() {
-      if (playback || advancing || evaluating || finished) return;
-      if (listening) {
-        setStatus('Đang hoàn tất bản chép lời…');
-        recognition.stop();
-        return;
-      }
-      if (!SpeechRecognition) {
-        setStatus('Trình duyệt chưa hỗ trợ nhập giọng nói. Bạn có thể gõ câu trả lời.');
-        return;
-      }
-      const input = footer.querySelector('textarea');
-      if (!input) return;
-      const button = footer.querySelector('.spr-voice-toggle');
-      const prefix = input.value;
-      let capture;
+    function releaseStream(stream) {
+      for (const track of stream.getTracks()) track.stop();
+    }
+
+    async function startRecording() {
+      const active = { kind: 'record', phase: 'starting' };
+      capture = active;
+      updateMicAvailability();
+      setStatus('Đang mở mic. Hãy cho phép truy cập nếu trình duyệt hỏi.');
+      let stream;
+      const release = () => {
+        const microphone = stream;
+        stream = null;
+        if (microphone) releaseStream(microphone);
+      };
       try {
-        capture = new SpeechRecognition();
-      } catch {
-        setStatus('Chưa thể bật micro. Bạn có thể gõ câu trả lời.');
-        return;
-      }
-      const send = footer.querySelector('.spr-send');
-      recognition = capture;
-      capture.lang = 'en-US';
-      capture.interimResults = true;
-      capture.onstart = () => {
-        if (recognition !== capture) return;
-        button.setAttribute('aria-pressed', 'true');
-        button.querySelector('span').textContent = 'Dừng nói';
-        setStatus('Đang nghe. Hãy nói bằng tiếng Anh.');
-      };
-      capture.onresult = event => {
-        if (recognition !== capture) return;
-        const spoken = Array.from(event.results).map(result => result[0].transcript.trim()).join(' ');
-        const separator = spoken && /\S$/.test(prefix) ? ' ' : '';
-        setDraft(input, (prefix + separator + spoken).slice(0, input.maxLength));
-      };
-      capture.onerror = event => {
-        if (recognition !== capture) return;
-        const messages = {
-          'not-allowed': 'Cho phép trình duyệt dùng micro hoặc gõ câu trả lời.',
-          'service-not-allowed': 'Dịch vụ nhập giọng nói chưa khả dụng. Bạn có thể gõ câu trả lời.',
-          'no-speech': 'Chưa nghe thấy giọng nói. Bạn có thể thử lại hoặc gõ câu trả lời.',
-          'audio-capture': 'Không tìm thấy micro. Bạn có thể gõ câu trả lời.',
+        stream = await mediaDevices.getUserMedia({ audio: true });
+        if (capture !== active || !dialog.open) {
+          release();
+          return;
+        }
+        const recorder = new window.MediaRecorder(stream);
+        const chunks = [];
+        active.stop = () => recorder.stop();
+        active.cancel = () => {
+          try {
+            if (recorder.state !== 'inactive') recorder.stop();
+          } finally {
+            release();
+          }
         };
-        resetMic();
-        if (event.error !== 'aborted') setStatus(messages[event.error] || 'Chưa thể nhận giọng nói. Bạn có thể gõ câu trả lời.');
-      };
-      capture.onend = () => {
-        if (recognition !== capture) return;
-        resetMic();
-        setStatus(input.value !== prefix
-          ? 'Bạn có thể sửa bản chép lời rồi bấm Gửi.'
-          : 'Chưa nhận được câu trả lời. Bạn có thể nói lại hoặc gõ.');
-      };
+        recorder.addEventListener('dataavailable', event => {
+          if (event.data?.size) chunks.push(event.data);
+        });
+        recorder.addEventListener('error', event => {
+          if (capture === active) finishCapture(active, micError(event.error, 'record'));
+          release();
+        }, { once: true });
+        recorder.addEventListener('stop', () => {
+          release();
+          if (capture !== active || !dialog.open) return;
+          if (!chunks.length) {
+            finishCapture(active, 'Bản thu trống. Hãy thử lại và nói một câu trước khi dừng.');
+            return;
+          }
+          try {
+            const blob = new window.Blob(chunks, { type: recorder.mimeType || chunks[0].type });
+            const url = window.URL.createObjectURL(blob);
+            clearRecording();
+            recording = { blob, url };
+            showRecording();
+            finishCapture(active, 'Đã thu âm. Bạn có thể nghe lại hoặc chép lời. Lần đầu chép lời có thể cần tải bộ nhận dạng.');
+          } catch {
+            finishCapture(active, 'Chưa lưu được bản thu. Hãy thử thu âm lại.');
+          }
+        }, { once: true });
+        recorder.start();
+        active.phase = 'active';
+        updateMicAvailability();
+        setStatus('Đang thu âm. Hãy nói bằng tiếng Anh, rồi bấm Dừng thu âm.');
+      } catch (error) {
+        release();
+        if (capture === active) finishCapture(active, micError(error, 'record'));
+      }
+    }
+
+    function toggleMic(mode = micMode) {
+      if (micBlocked || playback || advancing || evaluating || transcription || finished) return;
+      if (capture) {
+        const active = capture;
+        if (active.phase === 'starting') {
+          stopMic();
+          setStatus('Đã hủy mở mic. Bạn có thể thử lại bất cứ lúc nào.');
+        } else if (active.phase === 'active') {
+          active.phase = 'stopping';
+          updateMicAvailability();
+          setStatus(active.kind === 'record' ? 'Đang lưu bản thu…' : 'Đang hoàn tất bản chép lời…');
+          try {
+            active.stop();
+          } catch {
+            stopMic();
+            setStatus('Chưa thể hoàn tất. Hãy thử bật mic lại.');
+          }
+        }
+        return;
+      }
+      if ((mode === 'speech' && !SpeechRecognition) || (mode === 'record' && !canRecord)) return;
+      micMode = mode;
+      pauseRecordingReplay();
+      if (mode === 'speech') startRecognition();
+      else startRecording();
+    }
+
+    function showRecording() {
+      const preview = footer.querySelector('.spr-recording-preview');
+      if (!preview) return;
+      const player = preview.querySelector('audio');
+      preview.hidden = !recording;
+      if (recording) {
+        if (player.getAttribute('src') !== recording.url) player.src = recording.url;
+      } else {
+        player.removeAttribute('src');
+      }
+      updateMicAvailability();
+    }
+
+    function pauseRecordingReplay() {
+      const player = footer.querySelector('.spr-recording-preview audio');
+      if (player && !player.paused) player.pause();
+    }
+
+    function cancelTranscription() {
+      if (!transcription) return;
+      transcription.abort();
+      transcription = null;
+      updateMicAvailability();
+    }
+
+    function clearRecording() {
+      cancelTranscription();
+      pauseRecordingReplay();
+      if (!recording) return;
+      window.URL.revokeObjectURL(recording.url);
+      recording = null;
+      showRecording();
+    }
+
+    async function transcribeDraft() {
+      if (!recording || recording.transcribed || capture || playback || evaluating || transcription || finished) return;
+      const input = footer.querySelector('textarea');
+      const source = recording;
+      const task = new AbortController();
+      transcription = task;
+      pauseRecordingReplay();
+      updateMicAvailability();
+      setStatus('Đang chuẩn bị chép lời bản thu…');
       try {
-        listening = true;
-        input.readOnly = true;
-        send.disabled = true;
-        capture.start();
+        const { transcribeRecording } = await import('./local-transcription.js');
+        const text = (await transcribeRecording(source.blob, {
+          signal: task.signal,
+          onProgress: progress => {
+            if (transcription !== task || task.signal.aborted) return;
+            setStatus(progress?.stage === 'loading'
+              ? 'Đang tải bộ nhận dạng về thiết bị…'
+              : 'Đang chép lời bản thu…');
+          },
+        })).trim();
+        if (task.signal.aborted || !dialog.open || recording !== source) return;
+        if (!text) {
+          setStatus('Chưa nhận ra lời nói trong bản thu. Bạn có thể nghe lại, thu lại hoặc gõ.');
+          return;
+        }
+        appendDraft(input, input.value, text);
+        source.transcribed = true;
+        setStatus('Bạn có thể sửa bản chép lời rồi bấm Gửi.');
       } catch {
-        resetMic();
-        setStatus('Chưa thể bật micro. Bạn có thể gõ câu trả lời.');
+        if (!task.signal.aborted) setStatus('Chưa chép được bản thu. Bạn vẫn có thể nghe lại và gõ câu trả lời.');
+      } finally {
+        if (transcription === task) {
+          transcription = null;
+          updateMicAvailability();
+        }
       }
     }
 
@@ -381,11 +604,6 @@ export const openPractice = (() => {
       playback = null;
       current.cancel();
       current.restoreStatus();
-    }
-
-    function updateMicAvailability() {
-      const button = footer.querySelector('.spr-voice-toggle');
-      if (button) button.disabled = Boolean(playback) || evaluating || !SpeechRecognition;
     }
 
     function audioNotice(button, message) {
@@ -399,7 +617,11 @@ export const openPractice = (() => {
     }
 
     function speak(line, button, afterSpeech) {
-      if (listening) stopMic();
+      if (capture) {
+        setStatus('Hãy dừng mic trước khi phát âm thanh.');
+        return;
+      }
+      pauseRecordingReplay();
       stopSpeaking();
       const sentences = Array.isArray(line) ? line : [line];
       const speakingStatus = footer.querySelector('.spr-live-status');
@@ -530,7 +752,7 @@ export const openPractice = (() => {
     }
 
     async function submitReply() {
-      if (listening || advancing || evaluating || finished) return;
+      if (capture || advancing || evaluating || finished) return;
       const input = footer.querySelector('textarea');
       if (!input) return;
       const response = input.value.trim();
@@ -539,7 +761,8 @@ export const openPractice = (() => {
         input.focus({ preventScroll: true });
         return;
       }
-      stopMic();
+      cancelTranscription();
+      pauseRecordingReplay();
       stopSpeaking();
       const turn = turns[currentIndex];
       let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex]);
@@ -586,6 +809,7 @@ export const openPractice = (() => {
       records.push(reply);
       updateProgress();
       advancing = true;
+      clearRecording();
       footer.innerHTML = `<p class="spr-transition" role="status">${currentIndex + 1 === turns.length ? 'Đang tổng kết bài luyện…' : 'Đang chuyển sang lượt tiếp theo…'}</p>`;
       if (voiceMode) speak(feedback.en, listen, advance);
       else advanceTimer = setTimeout(advance, 620);
@@ -677,16 +901,28 @@ export const openPractice = (() => {
         case 'use-sample': {
           const input = footer.querySelector('textarea');
           if (!input || index !== currentIndex || evaluating) break;
-          if (listening) {
-            stopMic();
-            setStatus(voiceReady);
+          if (capture) {
+            setStatus('Hãy dừng mic trước khi dùng câu mẫu.');
+            break;
           }
+          cancelTranscription();
           setDraft(input, examples(turn)[Number(button.dataset.example)].en);
           input.focus({ preventScroll: true });
           break;
         }
         case 'mic':
           toggleMic();
+          break;
+        case 'mic-mode':
+          if (!capture) toggleMic(micMode === 'speech' ? 'record' : 'speech');
+          break;
+        case 'transcribe':
+          transcribeDraft();
+          break;
+        case 'discard-recording':
+          clearRecording();
+          setStatus(readyMicStatus());
+          footer.querySelector('.spr-voice-toggle')?.focus({ preventScroll: true });
           break;
         case 'restart':
           currentIndex = 0;
@@ -708,6 +944,14 @@ export const openPractice = (() => {
       event.preventDefault();
       submitReply();
     });
+    dialog.addEventListener('play', event => {
+      if (event.target.matches('.spr-recording-preview audio') && (capture || playback)) pauseRecordingReplay();
+    }, true);
+    dialog.addEventListener('error', event => {
+      if (recording && event.target.matches('.spr-recording-preview audio')) {
+        setStatus('Chưa phát được bản thu. Bạn có thể thử chép lời hoặc thu lại.');
+      }
+    }, true);
     dialog.addEventListener('input', event => {
       if (event.target.id === 'spr-response') fitDraft(event.target);
     });
@@ -721,6 +965,7 @@ export const openPractice = (() => {
       clearTimeout(advanceTimer);
       controller.abort();
       stopMic();
+      clearRecording();
       stopSpeaking();
       audio.removeAttribute('src');
       audio.load();

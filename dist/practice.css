@@ -10,9 +10,10 @@ body:has(.spr-dialog[open]) {
   --spr-wash: #f8f7f3;
   --spr-border: #e1e7de;
   --spr-green: #edf4e9;
-  --spr-dialog-height: min(760px, calc(var(--spr-visible-height, 100dvh) - 32px));
+  --spr-viewport-height: 100vh;
+  --spr-dialog-height: min(760px, calc(var(--spr-visible-height, var(--spr-viewport-height)) - 32px));
   position: fixed;
-  inset: calc(var(--spr-visible-top, 0px) + (var(--spr-visible-height, 100dvh) - var(--spr-dialog-height)) / 2) 0 auto;
+  inset: calc(var(--spr-visible-top, 0px) + (var(--spr-visible-height, var(--spr-viewport-height)) - var(--spr-dialog-height)) / 2) 0 auto;
   width: min(950px, calc(100vw - 40px));
   max-width: none;
   height: var(--spr-dialog-height);
@@ -29,6 +30,12 @@ body:has(.spr-dialog[open]) {
   font-size: 14px;
   line-height: 1.55;
   text-align: left;
+}
+
+@supports (height: 100dvh) {
+  .spr-dialog {
+    --spr-viewport-height: 100dvh;
+  }
 }
 
 .spr-dialog::backdrop {
@@ -53,7 +60,7 @@ body:has(.spr-dialog[open]) {
   cursor: pointer;
 }
 
-.spr-dialog :where(button, textarea, [tabindex]):focus-visible {
+.spr-dialog :where(button, textarea, a, [tabindex]):focus-visible {
   outline: 2px solid #54813f;
   outline-offset: 3px;
 }
@@ -547,6 +554,7 @@ body:has(.spr-dialog[open]) {
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 8px;
 }
 
 .spr-composer label {
@@ -576,7 +584,7 @@ body:has(.spr-dialog[open]) {
   display: block;
   width: 100%;
   min-height: calc(4.5em + 16px);
-  max-height: clamp(84px, calc(var(--spr-visible-height, 100dvh) * 0.24), 176px);
+  max-height: clamp(84px, calc(var(--spr-visible-height, var(--spr-viewport-height)) * 0.24), 176px);
   padding: 8px;
   resize: none;
   overflow-y: auto;
@@ -705,6 +713,14 @@ body:has(.spr-dialog[open]) {
   margin-bottom: 8px;
 }
 
+.spr-mic-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .spr-voice-toggle {
   display: inline-flex;
   min-height: 45px;
@@ -736,6 +752,31 @@ body:has(.spr-dialog[open]) {
   background: #29593b;
 }
 
+.spr-record-mode {
+  display: inline-flex;
+  min-height: 44px;
+  padding: 8px 11px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #cddbcc;
+  border-radius: 11px;
+  color: var(--spr-forest);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.spr-record-mode:hover {
+  border-color: #9cb69b;
+  background: var(--spr-green);
+}
+
+.spr-record-mode:disabled {
+  opacity: .62;
+  cursor: default;
+}
+
 .spr-live-status {
   flex: 1 1 150px;
   margin: 0;
@@ -743,9 +784,59 @@ body:has(.spr-dialog[open]) {
   font-size: 12px;
 }
 
+.spr-mic-help-link {
+  color: #285541;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.spr-recording-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 9px;
+  padding: 8px 10px;
+  border: 1px solid #d8e4d5;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.spr-recording-label {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--spr-forest);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.spr-recording-preview audio {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 320px;
+  height: 36px;
+}
+
+.spr-recording-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.spr-recording-actions .spr-text-button {
+  min-height: 36px;
+}
+
+.spr-recording-actions .spr-text-button:disabled {
+  opacity: .62;
+  cursor: default;
+}
+
 @media (max-width: 650px) {
   .spr-dialog {
-    --spr-dialog-height: calc(var(--spr-visible-height, 100dvh) - 16px);
+    --spr-dialog-height: calc(var(--spr-visible-height, var(--spr-viewport-height)) - 16px);
     width: min(560px, calc(100vw - 16px));
     border-radius: 19px;
   }
@@ -802,9 +893,15 @@ body:has(.spr-dialog[open]) {
   }
 }
 
+@media (max-width: 480px) {
+  .spr-recording-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-height: 550px) and (orientation: landscape) {
   .spr-dialog {
-    --spr-dialog-height: calc(var(--spr-visible-height, 100dvh) - 12px);
+    --spr-dialog-height: calc(var(--spr-visible-height, var(--spr-viewport-height)) - 12px);
   }
 
   .spr-header,
@@ -819,7 +916,7 @@ body:has(.spr-dialog[open]) {
 }
 
 .spr-dialog-compact {
-  --spr-dialog-height: calc(var(--spr-visible-height, 100dvh) - 12px);
+  --spr-dialog-height: calc(var(--spr-visible-height, var(--spr-viewport-height)) - 12px);
 }
 
 .spr-dialog-compact .spr-header,
@@ -843,14 +940,23 @@ body:has(.spr-dialog[open]) {
   margin-bottom: 5px;
 }
 
-.spr-dialog-compact .spr-voice-toggle {
+.spr-dialog-compact :is(.spr-voice-toggle, .spr-record-mode) {
   min-height: 34px;
   padding: 4px 8px;
 }
 
+.spr-dialog-compact .spr-footer {
+  max-height: max(64px, min(calc(var(--spr-dialog-height) * 0.64), calc(var(--spr-dialog-height) - 124px)));
+}
+
+.spr-dialog-compact .spr-recording-preview {
+  margin-bottom: 5px;
+  padding-block: 5px;
+}
+
 .spr-dialog-compact .spr-composer-input textarea {
   min-height: calc(3em + 12px);
-  max-height: clamp(64px, calc(var(--spr-visible-height, 100dvh) * 0.29), 112px);
+  max-height: clamp(64px, calc(var(--spr-visible-height, var(--spr-viewport-height)) * 0.29), 112px);
   padding-block: 6px;
 }
 
