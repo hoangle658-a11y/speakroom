@@ -2,16 +2,31 @@ const base = new URL('./api/speakroom-ai/', import.meta.url);
 const unavailable = { configured: false, evaluation: false, live: false };
 let pendingStatus;
 
+async function requestJson(url, options, maxWait, signal) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, maxWait);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+      throw new Error('Response unavailable');
+    }
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
 async function readStatus() {
   try {
-    const response = await fetch(new URL('status', base), {
-      credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(4500),
-    });
-    if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
-      const status = await response.json();
-      if (status.configured === true) {
-        return { configured: true, evaluation: status.evaluation === true, live: status.live === true };
-      }
+    const status = await requestJson(new URL('status', base), {
+      credentials: 'same-origin', cache: 'no-store',
+    }, 4500);
+    if (status?.configured === true) {
+      return { configured: true, evaluation: status.evaluation === true, live: status.live === true };
     }
   } catch {
     return unavailable;
@@ -20,22 +35,23 @@ async function readStatus() {
 }
 
 export function learningAIStatus() {
-  if (!pendingStatus) pendingStatus = readStatus();
+  if (!pendingStatus) {
+    pendingStatus = readStatus().then(status => {
+      if (!status.configured) pendingStatus = undefined;
+      return status;
+    });
+  }
   return pendingStatus;
 }
 
 const limits = { context: 40, grammar: 25, vocabulary: 20, natural: 15 };
 
 export async function gradeOpenAnswer({ signal, ...answer }) {
-  const timeout = AbortSignal.timeout(18_000);
-  const response = await fetch(new URL('evaluate', base), {
+  const item = await requestJson(new URL('evaluate', base), {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(answer),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  if (!response.ok) throw new Error('Evaluation unavailable');
-  const item = await response.json();
+  }, 20_000, signal);
   if (typeof item?.accepted !== 'boolean'
     || !['none', 'minor', 'major'].includes(item.severity)
     || !['original', 'corrected', 'natural', 'explanationVi', 'reaction'].every(key =>

@@ -152,7 +152,7 @@ export const openPractice = (() => {
     const controller = new AbortController();
     const aiStatus = learningAIStatus();
     aiStatus.then(status => {
-      if (status.evaluation && !controller.signal.aborted) dialog.querySelector('.spr-scoring-mode').textContent = 'Phản hồi từng lượt bằng AI.';
+      if (status.evaluation && !controller.signal.aborted) dialog.querySelector('.spr-scoring-mode').textContent = 'Có phản hồi AI khi kết nối sẵn sàng.';
     });
     const audio = new Audio();
     const reactionAudio = new WeakMap();
@@ -731,6 +731,7 @@ export const openPractice = (() => {
             </div>
           </div>
         </div>
+        ${feedback.usedFallback ? '<p class="spr-start">AI tạm thời gián đoạn. Lượt này dùng phản hồi của bài luyện.</p>' : ''}
         ${grade ? `<details class="spr-ai-result" ${grade.severity === 'major' ? 'open' : ''}>
           <summary>Phản hồi AI · ${grade.total}/100</summary>
           <p>Ý và ngữ cảnh ${grade.scores.context}/40 · Ngữ pháp ${grade.scores.grammar}/25 · Từ vựng ${grade.scores.vocabulary}/20 · Tự nhiên ${grade.scores.natural}/15</p>
@@ -783,8 +784,8 @@ export const openPractice = (() => {
             feedback = { ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint };
           }
         } catch {
-          if (!controller.signal.aborted) setStatus('AI tạm thời chưa phản hồi. Câu trả lời vẫn ở đây để bạn gửi lại.');
-          return;
+          if (controller.signal.aborted) return;
+          feedback = { ...feedback, usedFallback: true };
         } finally {
           evaluating = false;
           send.disabled = false;

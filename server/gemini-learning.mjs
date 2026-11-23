@@ -122,7 +122,8 @@ async function postGemini(path, key, body, revision) {
         ...(revision ? { 'Api-Revision': revision } : {}),
       },
       body: JSON.stringify(body),
-      redirect: 'error',
+      // Workers support manual redirects. Keep the API key on the original host.
+      redirect: 'manual',
       signal: AbortSignal.timeout(18_000),
     });
   } catch {
