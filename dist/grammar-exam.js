@@ -10,11 +10,21 @@ import { wordExamBank } from './exam-word-bank.js';
 import { clauseExamBank } from './exam-clause-bank.js';
 import { modalExamBank } from './exam-modal-bank.js';
 import { dialogueExamBank } from './exam-dialogue-bank.js';
+import { grammarApplicationBank, grammarReferences } from './grammar-application-bank.js';
+import { grammarAppliedExtension } from './grammar-applied-extension.js';
+import { grammarCommunicationBank } from './grammar-communication-bank.js';
+import { grammarPassageBank } from './grammar-passage-bank.js';
+import { grammarSourceBank } from './grammar-source-bank.js';
 import { escapeHtml, normalizeAnswer } from './grammar.js';
 
 const levels = new Map([
-  ['mixed', 'Trộn cấp độ'], ['beginner', 'Cơ bản'], ['intermediate', 'Trung cấp'], ['advanced', 'Nâng cao'],
+  ['mixed', 'Trộn cấp độ'], ['A1', 'A1 · Nhập môn'], ['A2', 'A2 · Cơ bản'],
+  ['B1', 'B1 · Trung cấp'], ['B2', 'B2 · Trung cao cấp'], ['C1', 'C1 · Nâng cao'],
 ]);
+const legacyLevels = new Map([
+  ['beginner', 'Cơ bản'], ['intermediate', 'Trung cấp'], ['advanced', 'Nâng cao'],
+]);
+const levelTitle = level => levels.get(level) ?? legacyLevels.get(level);
 const counts = [30, 35];
 const groups = new Map([
   ['mixed', { title: 'Đề tổng hợp', icon: 'clipboard', detail: 'Ôn nhiều nhóm ngữ pháp trong cùng một đề.' }],
@@ -51,10 +61,23 @@ const originalGroups = {
 const groupByQuestion = new Map(Object.entries(originalGroups).flatMap(([group, ids]) => ids.map(id => [id, group])));
 const originalQuestions = [...grammarExamQuestions, ...extraGrammarExamQuestions]
   .map(question => ({ ...question, group: groupByQuestion.get(question.id) ?? 'clauses' }));
-const questions = [...originalQuestions, ...verbExamQuestions, ...wordExamQuestions,
+function inferCefr({ level, topic }) {
+  const title = topic.toLocaleLowerCase('vi');
+  if (level === 'beginner') {
+    return /quá khứ|tương lai|so sánh hơn nhất|hiện tại hoàn thành|tần suất|gián tiếp/.test(title) ? 'A2' : 'A1';
+  }
+  if (level === 'intermediate') {
+    return /tiếp diễn hoàn thành|hoàn thành tiếp diễn|tường thuật|mệnh đề quan hệ không|bị động với|câu hỏi đuôi|điều kiện loại 2/.test(title) ? 'B2' : 'B1';
+  }
+  return /đảo ngữ|giả định|nhấn mạnh|danh hóa|mệnh đề phân từ|thức giả định|tỉnh lược|câu hỏi đuôi với|cấu trúc đặc biệt|rút gọn mệnh đề hỏi/.test(title) ? 'C1' : 'B2';
+}
+const originalBank = [...originalQuestions, ...verbExamQuestions, ...wordExamQuestions,
   ...dialogueExamQuestions, ...modalExamQuestions, ...clauseExamQuestions,
   ...verbExamBank, ...wordExamBank, ...clauseExamBank, ...modalExamBank, ...dialogueExamBank];
-const bank = new Map(questions.map(question => [question.id, question]));
+export const examQuestions = [...originalBank.map(question => ({ ...question, cefr: inferCefr(question) })),
+  ...grammarApplicationBank, ...grammarCommunicationBank, ...grammarPassageBank, ...grammarSourceBank,
+  ...grammarAppliedExtension];
+const bank = new Map(examQuestions.map(question => [question.id, question]));
 const sessionKey = 'speakroom-grammar-exam-session-v1';
 const resultPrefix = 'speakroom-grammar-exam-result-v1:';
 const scoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
@@ -89,7 +112,7 @@ function saveSession() {
 }
 
 function validConfig({ group, level, count }) {
-  return groups.has(group) && levels.has(level) && counts.includes(count);
+  return groups.has(group) && Boolean(levelTitle(level)) && counts.includes(count);
 }
 
 function listResults() {
@@ -123,7 +146,7 @@ function shuffle(items) {
 }
 
 function poolFor(level) {
-  return level === 'mixed' ? questions : questions.filter(question => question.level === level);
+  return level === 'mixed' ? examQuestions : examQuestions.filter(question => question.cefr === level || question.level === level);
 }
 
 function drawQuestions({ group, level, count }) {
@@ -149,7 +172,7 @@ function start({ group, level, count }) {
     id, group, level, count, startedAt, endsAt: startedAt + count * 60_000,
     ids: drawQuestions({ group, level, count }).map(question => question.id), answers: {},
   };
-  selectedLevel = level;
+  selectedLevel = levels.has(level) ? level : 'mixed';
   selectedCount = count;
   review = null;
   saveSession();
@@ -176,12 +199,12 @@ function finish() {
   const timedOut = secondsLeft() === 0;
   const finishedAt = Math.min(Date.now(), run.endsAt);
   const items = run.ids.map(id => {
-    const { prompt, topic, explanation, answers } = bank.get(id);
+    const { prompt, topic, explanation, answers, context, optionNotes, source } = bank.get(id);
     const reply = (run.answers[id] || '').trim();
     const normalized = normalizeAnswer(reply);
     const status = !reply ? 'blank'
       : answers.some(answer => normalizeAnswer(answer) === normalized) ? 'correct' : 'incorrect';
-    return { prompt, topic, reply, status, expected: answers[0], explanation };
+    return { prompt, topic, reply, status, expected: answers[0], explanation, context, optionNotes, source };
   });
   const { id, group, level, count, startedAt } = run;
   review = { id, group, level, count, startedAt, finishedAt, timedOut, items, questionIds: run.ids };
@@ -252,11 +275,45 @@ function historyMarkup() {
     ${results.length ? `<ul class="exam-history-list">${results.map(result => {
       const { score, right, total } = grade(result);
       return `<li class="exam-history-row"><div><strong>${groups.get(result.group).title}</strong>
-        <small>${levels.get(result.level)} · ${result.count} câu · <time datetime="${new Date(result.finishedAt).toISOString()}">${dateFormat.format(result.finishedAt)}</time></small></div>
+        <small>${levelTitle(result.level)} · ${result.count} câu · <time datetime="${new Date(result.finishedAt).toISOString()}">${dateFormat.format(result.finishedAt)}</time></small></div>
         <span class="exam-history-score"><strong>${score}/10</strong><small>${right}/${total} câu đúng</small></span>
         <button class="exam-secondary" type="button" data-exam-result="${escapeHtml(result.id)}">Xem lại</button></li>`;
     }).join('')}</ul>` : '<p class="exam-empty">Kết quả sẽ xuất hiện ở đây sau khi bạn nộp bài.</p>'}
   </section>`;
+}
+
+const studyNotes = {
+  verbs: [
+    ['Ở hiện tại đơn, chủ ngữ he, she, it thường làm động từ thêm -s. Trong câu phủ định có does not, động từ chính trở về nguyên mẫu.', 'She works on Fridays. She doesn’t work on Sundays.'],
+    ['Khi kể lại một sự việc, chọn thì dựa vào mốc của người kể. Quá khứ hoàn thành làm rõ hành động xảy ra trước một mốc đã qua.', 'By the time we arrived, the doors had closed.'],
+  ],
+  words: [
+    ['Chọn mạo từ theo âm đầu và thông tin người nghe biết. Dùng a hoặc an khi giới thiệu một thứ, the khi nhắc lại đúng thứ đó.', 'She bought an umbrella. The umbrella is by the door.'],
+    ['Dùng few và many với danh từ đếm được số nhiều. Dùng little và much với danh từ không đếm được. Thêm a vào few hoặc little để nhấn mạnh vẫn còn một ít.', 'We have little time, but a few people can stay and help.'],
+  ],
+  dialogue: [
+    ['Trong câu hỏi trực tiếp, đặt trợ động từ trước chủ ngữ. Sau do, does hay did, dùng động từ chính ở dạng nguyên mẫu.', 'Where does this bus stop?'],
+    ['Mệnh đề hỏi gián tiếp giữ trật tự chủ ngữ rồi động từ. Dùng if hoặc whether để dẫn câu hỏi có hoặc không.', 'Could you tell me where the bus stops?'],
+  ],
+  modals: [
+    ['Sau can, must và should, dùng động từ nguyên mẫu. Mustn’t nói điều bị cấm, don’t have to nói điều không bắt buộc.', 'You mustn’t park here. You don’t have to pay after six.'],
+    ['Để nói về khả năng hay nhận định trong quá khứ, dùng modal + have + quá khứ phân từ. Chọn modal theo mức độ chắc chắn và nghĩa muốn diễn đạt.', 'They might have missed the last train.'],
+  ],
+  clauses: [
+    ['Because dẫn lý do. So dẫn kết quả. Although dẫn ý tương phản và có thể đứng đầu câu.', 'Although the café was busy, we found a table.'],
+    ['Mệnh đề quan hệ không xác định bổ sung thông tin và được ngăn bằng dấu phẩy. Thông tin sau dấu phẩy cũng có thể nhận xét cả sự việc trước đó.', 'The last train was canceled, which left us looking for a ride.'],
+  ],
+};
+
+function studyNote(group, level) {
+  const notes = studyNotes[group];
+  if (!notes) return '';
+  const [rule, example] = notes[level === 'A1' || level === 'A2' ? 0 : 1];
+  const source = grammarReferences[level] ?? { title: 'British Council · Ngữ pháp', url: 'https://learnenglish.britishcouncil.org/free-resources/grammar' };
+  return `<details class="exam-study-note"><summary>Ôn nhanh</summary>
+    <p>${rule}</p><p lang="en"><strong>${example}</strong></p>
+    <a class="exam-source" href="${source.url}" target="_blank" rel="noopener noreferrer">${source.title}</a>
+  </details>`;
 }
 
 function homeMarkup() {
@@ -304,6 +361,7 @@ function homeMarkup() {
             <div class="exam-card-meta"><span>${icon('clock', 15)} ${selectedCount} phút</span></div></div>
           <h3>${group.title}</h3><p>${group.detail}</p>
           <p class="exam-card-breakdown">${description}</p>
+          ${studyNote(id, selectedLevel)}
           <button class="exam-primary" type="button" data-exam-start="${id}" aria-label="Bắt đầu ${group.title.toLowerCase()}">Bắt đầu ${icon('arrow', 18)}</button>
         </article>`;
       }).join('')}</div>
@@ -317,8 +375,11 @@ function questionMarkup(id, index) {
   const answer = run.answers[id] || '';
   const number = index + 1;
   const promptId = 'exam-prompt-' + number;
+  const formats = { conjugate: 'Chia động từ', edit: 'Sửa lỗi', fill: 'Điền từ', reorder: 'Sắp xếp câu', rewrite: 'Viết lại câu', passage: 'Hoàn thành đoạn', context: 'Dùng trong ngữ cảnh' };
+  const format = formats[question.format] ?? (question.kind === 'choice' ? 'Trắc nghiệm' : 'Điền đáp án');
   const prompt = `<span class="exam-question-head"><span class="exam-number" aria-label="Câu ${number}">${number}</span>
-    <span class="exam-topic">${question.kind === 'choice' ? 'Trắc nghiệm' : 'Điền đáp án'}</span></span>
+    <span class="exam-topic">${format}</span></span>
+    ${question.context ? `<span class="exam-context" lang="en">${escapeHtml(question.context)}</span>` : ''}
     <span class="exam-prompt" id="${promptId}">${escapeHtml(question.prompt)}</span>`;
   if (question.kind === 'choice') {
     return `<div id="exam-question-${number}" class="exam-question" role="group" aria-labelledby="${promptId}" tabindex="-1">
@@ -332,7 +393,7 @@ function questionMarkup(id, index) {
   return `<div id="exam-question-${number}" class="exam-question" tabindex="-1">
     <label class="exam-text-label" for="exam-answer-${id}">${prompt}</label>
     <textarea id="exam-answer-${id}" class="exam-text" lang="en-US" data-exam-answer="${id}" rows="2"
-      maxlength="160" autocomplete="off" autocorrect="off" spellcheck="true" placeholder="Điền phần còn thiếu">
+      maxlength="160" autocomplete="off" autocorrect="off" spellcheck="true" placeholder="Nhập câu trả lời">
 ${escapeHtml(answer)}</textarea>
   </div>`;
 }
@@ -345,7 +406,7 @@ function runMarkup() {
   const count = answeredCount();
   const remaining = secondsLeft();
   return `<section class="exam-run" aria-labelledby="exam-run-title">
-    <header class="exam-run-head"><div><p>${levels.get(run.level)} · ${run.count} câu</p><h1 id="exam-run-title" tabindex="-1">${groups.get(run.group).title}</h1></div>
+    <header class="exam-run-head"><div><p>${levelTitle(run.level)} · ${run.count} câu</p><h1 id="exam-run-title" tabindex="-1">${groups.get(run.group).title}</h1></div>
       <div class="exam-timer" role="timer" data-low="${remaining <= 60}">${icon('clock', 23)}
         <div><span>Thời gian còn lại</span><strong>${timeLabel(remaining)}</strong></div></div></header>
     <div class="exam-progress-bar"><label for="exam-progress"><span data-exam-count>${count}/${run.count}</span> câu đã trả lời</label>
@@ -374,7 +435,7 @@ function resultMarkup(result) {
   const topics = [...new Set(result.items.map(item => item.topic))].sort((first, second) => first.localeCompare(second, 'vi'));
   const duration = timeLabel(Math.max(0, Math.floor((result.finishedAt - result.startedAt) / 1000)));
   return `<section class="exam-results" aria-labelledby="exam-result-title">
-    <div class="exam-scorecard"><div><div class="exam-score-details">${groups.get(result.group).title} · ${levels.get(result.level)} · ${duration}</div>
+    <div class="exam-scorecard"><div><div class="exam-score-details">${groups.get(result.group).title} · ${levelTitle(result.level)} · ${duration}</div>
       <h1 id="exam-result-title" tabindex="-1">Kết quả bài thi</h1>
       <p>${result.timedOut ? 'Đã tự nộp khi hết giờ.' : 'Đã nộp bài.'} Bạn trả lời đúng ${right}/${total} câu.</p>
       <ul class="exam-score-summary"><li>${right} đúng</li><li>${wrong} sai</li><li>${blank} bỏ trống</li></ul></div>
@@ -399,15 +460,27 @@ function resultMarkup(result) {
       <ol class="exam-review-list">${result.items.map((item, index) => `<li class="exam-review" data-status="${item.status}">
         <div class="exam-question-head"><span class="exam-number">${index + 1}</span><span class="exam-topic">${escapeHtml(item.topic)}</span>
           <span class="exam-review-label">${labels[item.status]}</span></div>
+        ${item.context ? `<p class="exam-context" lang="en">${escapeHtml(item.context)}</p>` : ''}
         <p class="exam-prompt">${escapeHtml(item.prompt)}</p>
         <dl class="exam-solution"><div><dt>Bạn trả lời</dt><dd ${item.reply ? 'lang="en"' : ''}>${escapeHtml(item.reply || 'Bỏ trống')}</dd></div>
           <div><dt>Đáp án</dt><dd lang="en">${escapeHtml(item.expected)}</dd></div></dl>
-        <p class="exam-explanation">${escapeHtml(item.explanation)}</p></li>`).join('')}</ol>
+        <p class="exam-explanation">${escapeHtml(item.explanation)}</p>
+        ${item.optionNotes ? `<details class="exam-option-notes"><summary>Vì sao các lựa chọn khác sai?</summary>
+          <ul>${Object.entries(item.optionNotes).map(([option, note]) => `<li><strong lang="en">${escapeHtml(option)}</strong> ${escapeHtml(note)}</li>`).join('')}</ul>
+        </details>` : ''}
+        ${item.source ? `<a class="exam-source" href="${escapeHtml(item.source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.source.title)}</a>` : ''}
+        </li>`).join('')}</ol>
     </section></section>`;
 }
 
-export function renderGrammarExam(container) {
+export function renderGrammarExam(container, requestedLevel) {
   let tick;
+  const targetLevel = typeof requestedLevel === 'string' ? requestedLevel : requestedLevel?.cefr ?? requestedLevel?.level;
+  if (!run && levels.has(targetLevel)) {
+    selectedLevel = targetLevel;
+    review = null;
+    saveSession();
+  }
   const nativeTextSizing = window.CSS?.supports('field-sizing', 'content');
 
   function sizeTextAnswer(field) {
@@ -588,4 +661,4 @@ export function renderGrammarExam(container) {
   };
 }
 
-scheduleDeadline();
+if (typeof window !== 'undefined') scheduleDeadline();

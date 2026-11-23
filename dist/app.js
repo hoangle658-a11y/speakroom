@@ -4,8 +4,12 @@ import { escapeHtml, getGrammarProgress, renderGrammar } from './grammar.js';
 import { renderGrammarExam } from './grammar-exam.js';
 import { openPractice } from './practice.js';
 import { renderLiveTutor } from './live-tutor.js';
+import { chatLessons } from './dialogue-chat-catalog.js';
+import { renderSpeakingCourse } from './speaking-course.js';
+import { renderVocabulary } from './vocabulary-course.js';
+import { cefrLevels, renderCourse, renderLiteracy, renderSources } from './learning-course.js';
 
-const practiceItems = [...lessons, ...speakingDrills];
+const voiceItems = [...lessons, ...speakingDrills];
 
 const icons = {
   brand: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="currentColor" stroke="none"/><path d="M8 11h.01m4 0h.01m4 0h.01" stroke="#193b2e" stroke-width="2.2"/>',
@@ -42,8 +46,8 @@ for (const element of document.querySelectorAll('[data-icon]')) {
 
 const main = document.getElementById('main');
 const storageKey = 'speakroom-progress-v1';
-const views = ['chat', 'voice', 'tutor', 'listen', 'grammar', 'exam', 'progress'];
-const levels = {chat: 'beginner', voice: 'beginner'};
+const views = ['course', 'chat', 'voice', 'tutor', 'listen', 'read', 'write', 'vocabulary', 'grammar', 'exam', 'progress', 'sources'];
+const levels = {chat: 'A1', voice: 'beginner'};
 const tracks = {chat: 'everyday', voice: 'everyday'};
 let speakingView = 'dialogue';
 let visibleDrills = 12;
@@ -87,16 +91,17 @@ function complete(lesson, mode, result) {
   try { localStorage.setItem(storageKey, JSON.stringify(progress)); } catch {}
   updateStreak();
   const shortcut = main.querySelector('.hero-button');
-  if (shortcut) shortcut.dataset.lesson = nextBeginner(mode).id;
+  if (shortcut) shortcut.dataset.lesson = nextPracticeLesson(mode).id;
   const card = document.querySelector('.lesson-card[data-lesson="' + lesson.id + '"]');
   if (card && !card.querySelector('.card-complete')) {
     card.querySelector('.card-meta').insertAdjacentHTML('beforeend', '<span class="card-complete">' + icon('check', 14) + ' Đã học</span>');
   }
 }
 
-function nextBeginner(mode) {
-  const items = mode === 'voice' && speakingView === 'drills' ? speakingDrills : lessons;
-  const starters = items.filter(lesson => lesson.level === 'beginner' && belongsToTrack(lesson, mode));
+function nextPracticeLesson(mode) {
+  const items = mode === 'chat' ? chatLessons : speakingView === 'drills' ? speakingDrills : lessons;
+  const starters = items.filter(lesson => (mode === 'chat' ? lesson.cefr === levels.chat : lesson.level === 'beginner') && belongsToTrack(lesson, mode));
+  if (!starters.length) return items.find(lesson => belongsToTrack(lesson, mode)) || items[0];
   return starters.find(lesson => !progress.completed[mode + ':' + lesson.id]) || starters[0];
 }
 
@@ -126,32 +131,38 @@ function updateTopics(mode) {
   for (const button of main.querySelectorAll('[data-speaking-view]')) {
     button.setAttribute('aria-pressed', String(button.dataset.speakingView === speakingView));
   }
-  const pool = drilling ? speakingDrills : lessons;
-  const options = pool.filter(lesson => lesson.level === levels[mode] && belongsToTrack(lesson, mode));
+  const pool = mode === 'chat' ? chatLessons : drilling ? speakingDrills : lessons;
+  const options = pool.filter(lesson => (mode === 'chat' ? lesson.cefr : lesson.level) === levels[mode] && belongsToTrack(lesson, mode));
   main.querySelector('.lesson-count').textContent = options.length + (drilling ? ' bài luyện ngắn' : ' tình huống');
   main.querySelector('#topics-title').textContent = drilling ? 'Chọn câu để luyện' : 'Chọn tình huống';
   main.querySelector('.topic-description').textContent = drilling
     ? 'Nghe một câu trong tình huống thực tế rồi đáp lại bằng tiếng Anh.' : tracks[mode] === 'hospitality'
     ? 'Nhập vai nhân viên để đón khách mới, phục vụ tại bàn và hỗ trợ khách lưu trú dài ngày.'
     : 'Chọn một chủ đề gần gũi và thử nhập vai.';
-  main.querySelector('.hero-button').dataset.lesson = nextBeginner(mode).id;
+  main.querySelector('.hero-button').dataset.lesson = nextPracticeLesson(mode).id;
   const shown = drilling ? options.slice(0, visibleDrills) : options;
-  main.querySelector('.lesson-grid').innerHTML = shown.map((lesson, index) => cardMarkup(lesson, index, mode)).join('');
+  main.querySelector('.lesson-grid').innerHTML = shown.length ? shown.map((lesson, index) => cardMarkup(lesson, index, mode)).join('') :
+    '<p class="topic-description">Chọn nhóm tình huống khác hoặc một trình độ gần với ' + levels[mode] + '.</p>';
   const more = main.querySelector('[data-drills-more]');
   more.hidden = !drilling || shown.length >= options.length;
 }
 
 function start(id, mode) {
-  const lesson = practiceItems.find(item => item.id === id);
+  const lesson = (mode === 'chat' ? chatLessons : voiceItems).find(item => item.id === id);
   if (!lesson) return;
-  const pool = lesson.sourceLessonId ? speakingDrills : lessons;
-  const next = pool.find(item => item !== lesson && item.level === lesson.level && (item.track || 'everyday') === (lesson.track || 'everyday') && !progress.completed[mode + ':' + item.id]);
+  const pool = mode === 'chat' ? chatLessons : lesson.sourceLessonId ? speakingDrills : lessons;
+  const next = pool.find(item => item !== lesson && (mode === 'chat' ? item.cefr === lesson.cefr : item.level === lesson.level) &&
+    (item.track || 'everyday') === (lesson.track || 'everyday') && !progress.completed[mode + ':' + item.id]);
   openPractice(lesson, (_item, result) => complete(lesson, mode, result), { mode, nextTitle: next?.title });
 }
 
-function renderPractice(mode) {
+function renderPractice(mode, requestedLevel) {
   const voice = mode === 'voice';
-  const next = nextBeginner(mode);
+  if (!voice && cefrLevels.includes(requestedLevel)) {
+    levels.chat = requestedLevel;
+    tracks.chat = 'everyday';
+  }
+  const next = nextPracticeLesson(mode);
   main.innerHTML = '<section class="welcome"><h1>' + (voice ? 'Luyện nói tiếng Anh' : 'Hôm nay nói gì?') + '</h1><p>' +
     (voice ? 'Nghe bạn đối thoại và trả lời bằng giọng của bạn.' : 'Luyện giao tiếp tiếng Anh qua những tình huống bạn gặp mỗi ngày.') + '</p></section>' +
     '<section class="hero" aria-labelledby="hero-title">' +
@@ -161,9 +172,12 @@ function renderPractice(mode) {
     '<p>' + (voice ? 'Nghe một câu, đáp một câu. Bạn có thể nghe lại bất cứ lúc nào.' : 'Bắt nhịp với những câu đơn giản, rồi thử trả lời theo cách của bạn.') + '</p>' +
     '<button type="button" class="hero-button" data-lesson="' + next.id + '">' +
     (voice ? 'Bắt đầu luyện nói' : 'Bắt đầu luyện chat') + icon('arrow', 19) + '</button></div></section>' +
+    (voice ? '<div data-speaking-course></div>' : '') +
     '<section class="topics" aria-labelledby="topics-title"><div class="topics-header"><div><div class="section-title"><h2 id="topics-title">Chọn tình huống</h2><span class="lesson-count"></span></div>' +
     '<p class="topic-description"></p></div>' +
-    '<div class="segmented" role="group" aria-label="Trình độ"><button type="button" data-level="beginner">Cơ bản</button><button type="button" data-level="advanced">Nâng cao</button></div></div>' +
+    '<div class="segmented practice-levels" role="group" aria-label="Trình độ">' + (voice ?
+      '<button type="button" data-level="beginner">Cơ bản</button><button type="button" data-level="advanced">Nâng cao</button>' :
+      cefrLevels.map(level => '<button type="button" data-level="' + level + '">' + level + '</button>').join('')) + '</div></div>' +
     (voice ? '<div class="speaking-tools"><div class="segmented" role="group" aria-label="Dạng bài nói"><button type="button" data-speaking-view="dialogue">Hội thoại 1:1</button><button type="button" data-speaking-view="drills">Luyện từng câu</button></div><span>' + speakingDrills.length + ' bài luyện nói ngắn</span></div>' : '') +
     '<div class="track-selector" role="group" aria-label="Nhóm tình huống">' +
     '<button type="button" data-track="everyday">' + icon('chat', 16) + ' Giao tiếp hằng ngày</button>' +
@@ -190,6 +204,7 @@ function renderPractice(mode) {
     }
     if (lessonButton) start(lessonButton.dataset.lesson, mode);
   };
+  if (voice) return renderSpeakingCourse(main.querySelector('[data-speaking-course]'), requestedLevel);
 }
 
 function renderProgress() {
@@ -204,7 +219,7 @@ function renderProgress() {
     '<div class="progress-stat"><span class="tile-icon green">' + icon('check', 25) + '</span><strong>' + total + '</strong><span>Bài hội thoại hoàn thành</span></div>' +
     '</div>' +
     '<div class="progress-lists">' + modes.map(mode => {
-      const done = lessons.filter(lesson => progress.completed[mode.id + ':' + lesson.id]);
+      const done = (mode.id === 'chat' ? chatLessons : lessons).filter(lesson => progress.completed[mode.id + ':' + lesson.id]);
       return '<section class="progress-list"><h2>' + icon(mode.icon, 22) + ' ' + mode.label + '</h2>' +
         (done.length ? '<ul>' + done.map(lesson => '<li>' + icon('check', 16) + ' ' + lesson.title + '</li>').join('') + '</ul>' : '<p>Bạn chưa hoàn thành bài nào ở khu này.</p>') +
         (mode.id === 'voice' ? '<p>' + practicedDrills + ' bài nói ngắn đã hoàn thành.</p>' : '') +
@@ -214,7 +229,7 @@ function renderProgress() {
     '<a href="#grammar">Mở khu ngữ pháp ' + icon('arrow', 17) + '</a></section></div>' +
     '<section class="progress-list progress-history"><h2>Lịch sử luyện tập</h2>' +
     (progress.history.length ? '<ul>' + progress.history.slice(0, 8).map(item => {
-      const lesson = practiceItems.find(entry => entry.id === item.id);
+      const lesson = (item.mode === 'chat' ? chatLessons : voiceItems).find(entry => entry.id === item.id);
       const mode = item.mode === 'voice' ? 'Luyện nói' : 'Luyện chat';
       return '<li><strong>' + escapeHtml(lesson?.title || mode) + '</strong><span>' + mode + ' · ' + escapeHtml(item.date) + '</span>' +
         '<span>Khớp ý lần đầu ' + escapeHtml(item.firstPass) + '/' + escapeHtml(item.turns) + ' (' + escapeHtml(item.rate) + '%)' +
@@ -223,22 +238,27 @@ function renderProgress() {
 }
 
 function route(scroll = false) {
-  const requested = location.hash.slice(1);
+  const [requested, query] = location.hash.slice(1).split('?');
+  const requestedLevel = new URLSearchParams(query).get('level');
   if (requested === 'main') return;
   const view = views.includes(requested) ? requested : 'chat';
   if (typeof cleanupView === 'function') cleanupView();
   cleanupView = null;
   for (const link of document.querySelectorAll('[data-view]')) {
-    if (link.dataset.view === view) link.setAttribute('aria-current', 'page');
+    if (link.dataset.view === view || (link.dataset.view === 'course' && ['read', 'write', 'sources'].includes(view))) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   main.onclick = null;
-  if (view === 'listen') cleanupView = renderListening(main);
+  if (view === 'course') cleanupView = renderCourse(main, requestedLevel);
+  else if (view === 'listen') cleanupView = renderListening(main, requestedLevel);
   else if (view === 'tutor') cleanupView = renderLiveTutor(main);
-  else if (view === 'grammar') cleanupView = renderGrammar(main);
-  else if (view === 'exam') cleanupView = renderGrammarExam(main);
+  else if (view === 'grammar') cleanupView = renderGrammar(main, requestedLevel);
+  else if (view === 'exam') cleanupView = renderGrammarExam(main, requestedLevel);
+  else if (view === 'read' || view === 'write') cleanupView = renderLiteracy(main, view, requestedLevel);
+  else if (view === 'vocabulary') cleanupView = renderVocabulary(main, requestedLevel);
+  else if (view === 'sources') cleanupView = renderSources(main, requestedLevel);
   else if (view === 'progress') renderProgress();
-  else renderPractice(view);
+  else cleanupView = renderPractice(view, requestedLevel);
   if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
 }
 

@@ -93,8 +93,8 @@ const beginnerClauseBank = [
     ['Điền từ có nghĩa “khi”.', 'Put the milk away ___ you finish your breakfast.', 'when'],
     ['Điền từ có nghĩa “trong lúc”.', 'Nina looked at the map ___ Alex drove.', 'while']
   ], ([context, sentence, answer]) => clauseFill(
-    `Chọn when hoặc while. ${context} ${sentence}`, [answer],
-    answer === 'when' ? 'When nghĩa là “khi”. Mệnh đề sau when cho biết thời điểm cần làm việc chính.' : 'While nghĩa là “trong lúc”. Hai hành động trong câu diễn ra cùng lúc.'
+    `Chọn when hoặc while. ${context} ${sentence}`, answer === 'while' ? ['while', 'when'] : ['when'],
+    answer === 'when' ? 'When nghĩa là “khi”. Mệnh đề sau when cho biết thời điểm cần làm việc chính.' : 'While nhấn rõ hai hành động diễn ra cùng lúc. When cũng có thể dẫn mệnh đề chỉ thời gian trong câu này.'
   )),
   ...clauseSet('beginner', 'b-complete-main', 'Chủ ngữ và động từ trong câu kể', [
     ['The dog', 'sits', 'by the door'],
@@ -306,7 +306,7 @@ const advancedClauseBank = [
     ['The brochures', 'that were printed last week', 'printed last week', 'are already out of date', 'bị động', 'bỏ that were và giữ printed'],
     ['Anyone', 'who needs a parking pass', 'needing a parking pass', 'should check in at the front desk', 'chủ động', 'dùng needing thay cho who needs'],
     ['The equipment', 'that is stored upstairs', 'stored upstairs', 'must be inspected tomorrow', 'bị động', 'bỏ that is và giữ stored'],
-    ['Passengers', 'who are traveling with infants', 'traveling with infants', 'may board now', 'chủ động', 'bỏ who are và giữ traveling'],
+    ['Passengers', 'who are traveling with infants', ['traveling with infants', 'travelling with infants'], 'may board now', 'chủ động', 'bỏ who are và giữ traveling (Anh–Mỹ) hoặc travelling (Anh–Anh)'],
     ['The samples', 'that were collected before sunrise', 'collected before sunrise', 'are in the refrigerator', 'bị động', 'bỏ that were và giữ collected'],
     ['Students', 'who are preparing for the debate', 'preparing for the debate', 'can use the library after school', 'chủ động', 'bỏ who are và giữ preparing'],
     ['The room', 'that was reserved for the workshop', 'reserved for the workshop', 'has a projector', 'bị động', 'bỏ that was và giữ reserved'],
@@ -314,7 +314,7 @@ const advancedClauseBank = [
     ['The packages', 'that were delivered this morning', 'delivered this morning', 'belong to the finance team', 'bị động', 'bỏ that were và giữ delivered']
   ], ([subject, full, short, ending, voice, note]) => clauseFill(
     `Viết phần mệnh đề quan hệ rút gọn ${voice} từ cụm trong ngoặc. ${subject} ___ ${ending}. (${full})`,
-    [short], `Đây là mệnh đề quan hệ ${voice}. Hãy ${note}.`
+    Array.isArray(short) ? short : [short], `Đây là mệnh đề quan hệ ${voice}. Hãy ${note}.`
   )),
   ...clauseSet('advanced', 'a-conditional-inversion', 'Đảo ngữ trong câu điều kiện', [
     ['If we had read', 'Had we read', 'Were we to read', 'Did we read', 'Should we read', 'the label, we would have stored the medicine differently.'],

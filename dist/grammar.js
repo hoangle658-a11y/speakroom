@@ -1,13 +1,24 @@
 import { grammarTopics } from './grammar-data.js';
+import { grammarReferences } from './grammar-application-bank.js';
 
 const levels = [
-  { id: 'beginner', title: 'Cơ bản', description: 'Tạo câu đơn, đặt câu hỏi và dùng các thì thường gặp.' },
-  { id: 'intermediate', title: 'Trung cấp', description: 'Kết nối ý và nói rõ hơn về trải nghiệm, dự định và tình huống giả định.' },
-  { id: 'advanced', title: 'Nâng cao', description: 'Diễn đạt chính xác và linh hoạt hơn trong các câu phức.' },
+  { id: 'A1', description: 'Đặt câu đơn, hỏi thông tin và nói về thói quen hằng ngày.' },
+  { id: 'A2', description: 'Kể việc đã qua, nói kế hoạch, lựa chọn và nhờ giúp.' },
+  { id: 'B1', description: 'Nói rõ hơn về trải nghiệm, điều kiện và cách kết nối hai ý.' },
+  { id: 'B2', description: 'Diễn đạt các mốc thời gian, suy đoán và ý kiến một cách chính xác.' },
+  { id: 'C1', description: 'Nhấn mạnh thông tin, diễn đạt sắc thái và liên kết lập luận.' },
 ];
+const topicLevels = new Map(Object.entries({
+  A1: ['pronouns-be', 'plural-possessive', 'articles-quantity', 'present-simple', 'present-continuous', 'questions-negatives', 'time-place-prepositions'],
+  A2: ['past-simple', 'past-continuous', 'future-plans', 'comparisons', 'imperatives-requests'],
+  B1: ['subject-verb-agreement', 'present-perfect-vs-past', 'modals-obligation-advice-possibility', 'passive-voice', 'relative-clauses', 'conditionals-zero-first-second', 'gerunds-and-infinitives'],
+  B2: ['past-perfect', 'perfect-continuous', 'reported-speech', 'tags-indirect-questions', 'third-mixed-conditionals', 'modal-perfect', 'future-perfect'],
+  C1: ['negative-inversion', 'emphasis-clefts', 'participle-clauses', 'subjunctive-wishes', 'advanced-connectors', 'advanced-relative-clauses'],
+}).flatMap(([level, ids]) => ids.map(id => [id, level])));
+const topicLevel = topic => topicLevels.get(topic.id) ?? ({ beginner: 'A2', intermediate: 'B1', advanced: 'C1' })[topic.level];
 const storageKey = 'speakroom-grammar-v1';
 const scores = readScores();
-let activeLevel = 'beginner';
+let activeLevel = 'A1';
 
 function readScores() {
   try {
@@ -61,7 +72,7 @@ function topicCard(topic) {
 
 function libraryMarkup() {
   const level = levels.find(item => item.id === activeLevel);
-  const topics = grammarTopics.filter(topic => topic.level === level.id);
+  const topics = grammarTopics.filter(topic => topicLevel(topic) === level.id);
   const next = topics.find(topic => !isComplete(topic)) ?? topics[0];
   const { completed, total } = getGrammarProgress();
   return `<section class="welcome">
@@ -91,7 +102,7 @@ function libraryMarkup() {
           <p>${completed} / ${total} bài đã hoàn thành</p>
         </div>
         <div class="segmented grammar-levels" role="group" aria-label="Trình độ ngữ pháp">
-          ${levels.map(item => `<button type="button" data-grammar-level="${item.id}" aria-pressed="${item.id === activeLevel}">${item.title}</button>`).join('')}
+          ${levels.map(item => `<button type="button" data-grammar-level="${item.id}" aria-pressed="${item.id === activeLevel}">${item.id}</button>`).join('')}
         </div>
       </div>
       <div class="grammar-level-summary" aria-live="polite">${level.description} <strong>${topics.length} chủ đề</strong></div>
@@ -125,12 +136,13 @@ function fieldMarkup(exercise, index) {
 }
 
 function topicMarkup(topic) {
-  const level = levels.find(item => item.id === topic.level);
+  const level = topicLevel(topic);
+  const source = grammarReferences[level];
   return `<div class="grammar-detail">
     <button class="grammar-back" type="button" data-grammar-back>${icon('arrow', 18)} Tất cả chủ đề</button>
     <section class="grammar-detail-header">
       <span class="grammar-detail-icon">${icon('book', 29)}</span>
-      <div><div class="grammar-detail-meta">${level.title}<span aria-hidden="true">•</span>${countMarkup(topic)}</div>
+      <div><div class="grammar-detail-meta">${level}<span aria-hidden="true">•</span>${countMarkup(topic)}</div>
       <h1 tabindex="-1">${escapeHtml(topic.title)}</h1>
       <p>${escapeHtml(topic.summary)}</p></div>
     </section>
@@ -138,6 +150,7 @@ function topicMarkup(topic) {
       <section class="grammar-panel" aria-labelledby="grammar-rules">
         <h2 id="grammar-rules">Cách dùng</h2>
         <ol class="grammar-rule-list">${topic.rules.map(rule => '<li>' + escapeHtml(rule) + '</li>').join('')}</ol>
+        <a class="grammar-source" href="${source.url}" target="_blank" rel="noopener noreferrer">${source.title}</a>
       </section>
       <section class="grammar-panel" aria-labelledby="grammar-examples">
         <h2 id="grammar-examples">Ví dụ song ngữ</h2>
@@ -201,11 +214,12 @@ function checkAnswers(form, topic) {
 }
 
 function nextTopic(topic) {
-  const group = grammarTopics.filter(item => item.level === topic.level);
+  const level = topicLevel(topic);
+  const group = grammarTopics.filter(item => topicLevel(item) === level);
   const index = group.indexOf(topic);
   if (group[index + 1]) return group[index + 1];
-  const nextLevel = levels[levels.findIndex(item => item.id === topic.level) + 1];
-  return nextLevel ? grammarTopics.find(item => item.level === nextLevel.id) : undefined;
+  const nextLevel = levels[levels.findIndex(item => item.id === level) + 1];
+  return nextLevel ? grammarTopics.find(item => topicLevel(item) === nextLevel.id) : undefined;
 }
 
 function showResult(form, topic, score) {
@@ -222,8 +236,10 @@ function showResult(form, topic, score) {
   result.focus();
 }
 
-export function renderGrammar(container) {
+export function renderGrammar(container, requestedLevel) {
   let topic;
+  const targetLevel = typeof requestedLevel === 'string' ? requestedLevel : requestedLevel?.cefr ?? requestedLevel?.level;
+  if (levels.some(level => level.id === targetLevel)) activeLevel = targetLevel;
   function render() {
     container.innerHTML = topic ? topicMarkup(topic) : libraryMarkup();
   }
@@ -232,7 +248,7 @@ export function renderGrammar(container) {
     const selected = grammarTopics.find(item => item.id === id);
     if (!selected) return;
     topic = selected;
-    activeLevel = topic.level;
+    activeLevel = topicLevel(topic);
     render();
     container.querySelector('.grammar-detail h1').focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -273,7 +289,7 @@ export function renderGrammar(container) {
     const form = event.target;
     const score = checkAnswers(form, topic);
     container.querySelector('.grammar-detail-meta').innerHTML =
-      levels.find(item => item.id === topic.level).title + '<span aria-hidden="true">•</span>' + countMarkup(topic);
+      topicLevel(topic) + '<span aria-hidden="true">•</span>' + countMarkup(topic);
     showResult(form, topic, score);
   }
 

@@ -1,0 +1,60 @@
+.vocabulary-course .vocabulary-library { margin-top: 0; }
+.vocabulary-course .vocabulary-levels { flex-wrap: wrap; }
+.vocabulary-course .vocabulary-levels button { min-width: 41px; }
+.vocabulary-course .vocabulary-sources,
+.vocabulary-course .vocabulary-detail > .grammar-panel { margin-top: 14px; }
+.vocabulary-course .vocabulary-sources summary,
+.vocabulary-course .vocabulary-model summary { color: #315945; cursor: pointer; font-weight: 750; }
+.vocabulary-course .vocabulary-sources p,
+.vocabulary-course .vocabulary-sources ul,
+.vocabulary-course .vocabulary-references,
+.vocabulary-course .vocabulary-task ul { color: #425c4c; font-size: .87rem; line-height: 1.6; }
+.vocabulary-course a { color: #235640; text-underline-offset: 2px; }
+.vocabulary-course .vocabulary-entries {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+  margin-top: 12px;
+}
+.vocabulary-course .vocabulary-entry { min-width: 0; }
+.vocabulary-course .vocabulary-entry h3 { color: #173729; font-size: 1.15rem; line-height: 1.25; margin: 5px 0 2px; }
+.vocabulary-course .vocabulary-entry p { margin: 0; }
+.vocabulary-course .vocabulary-kind {
+  color: #315945;
+  font-size: .75rem;
+  font-weight: 750;
+}
+.vocabulary-course .vocabulary-entry .vocabulary-meaning { color: #315945; font-weight: 700; }
+.vocabulary-course .vocabulary-entry .vocabulary-use { margin-top: 7px; color: #425c4c; }
+.vocabulary-course .vocabulary-example {
+  border-left: 3px solid #9fbc8d;
+  margin-top: 10px;
+  padding: 2px 9px;
+  color: #334f40;
+}
+.vocabulary-course .vocabulary-example p { line-height: 1.5; font-size: .89rem; margin: 0; }
+.vocabulary-course .vocabulary-example p + p { color: #52665a; margin-top: 3px; }
+.vocabulary-course .vocabulary-entry .vocabulary-alternative { color: #425c4c; margin-top: 9px; font-size: .82rem; }
+.vocabulary-course .vocabulary-references { margin-bottom: 0; }
+.vocabulary-course .grammar-question { margin: 12px 0 0; width: 100%; min-width: 0; }
+.vocabulary-course .grammar-question-label { padding: 0 3px; line-height: 1.5; }
+.vocabulary-course .vocabulary-input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #aebeb1;
+  border-radius: 9px;
+  background: #fffefa;
+  color: #203c2d;
+  font: inherit;
+}
+.vocabulary-course .vocabulary-input:focus { outline: 2px solid #468264; outline-offset: 2px; }
+.vocabulary-course .vocabulary-feedback { background: #fff1e1; color: #693e29; }
+.vocabulary-course .vocabulary-correct { background: #e5f2df; color: #244b37; }
+.vocabulary-course .vocabulary-actions { align-items: center; }
+.vocabulary-course .vocabulary-actions p { color: #32563f; margin: 0; }
+.vocabulary-course .vocabulary-task label { display: block; margin: 9px 0; }
+.vocabulary-course .vocabulary-check-title { margin: 11px 0 0; color: #32563f; font-weight: 750; }
+.vocabulary-course .vocabulary-task ul { margin-top: 4px; }
+@media (max-width: 660px) {
+  .vocabulary-course .vocabulary-entries { grid-template-columns: 1fr; }
+}

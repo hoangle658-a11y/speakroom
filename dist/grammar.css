@@ -181,6 +181,7 @@
 .grammar-rule-list { display: grid; gap: 11px; padding-left: 21px; margin: 13px 0 0; color: #344b3e; font-size: 13px; line-height: 1.65; }
 .grammar-rule-list li { padding-left: 3px; }
 .grammar-rule-list li::marker { color: #64824c; font-weight: 800; }
+.grammar-source { display: inline-block; margin-top: 10px; color: #3a614c; font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; }
 .grammar-example-list { display: grid; gap: 9px; margin-top: 13px; }
 .grammar-example { padding: 11px 12px; border-left: 3px solid #96b47c; background: #f5f8ef; border-radius: 0 9px 9px 0; }
 .grammar-example p { margin: 0; overflow-wrap: anywhere; line-height: 1.57; }

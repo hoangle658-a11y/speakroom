@@ -46,20 +46,20 @@ export const openPractice = (() => {
     return text.normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim();
   }
 
-  function feedbackFor(response, turn, turnIndex) {
+  function feedbackFor(response, turn, turnIndex, followup) {
     const normalized = response.normalize('NFKC').replace(/[‘’]/g, "'");
     if (/^(?:(?:pardon(?: me)?|sorry)[,. ]*)?(?:(?:could|can|would) you )?(?:say (?:that|it) again|repeat(?: that| the question)?|come again|one more time)(?:,? please)?[.!?]*$/i.test(normalized)
         || /^(?:pardon(?: me)?|what)[!?]$/i.test(normalized)) {
       return { aside: true, repeat: true, en: 'Sure, let me say that again.', vi: 'Được chứ, để mình nhắc lại nhé.' };
     }
     const variant = turn.reactions?.find(({ match }) => match.test(normalized));
-    const matched = Boolean(variant) || turn.matches.some(pattern => pattern.test(normalized)) ||
+    const matched = Boolean(variant || followup) || turn.matches.some(pattern => pattern.test(normalized)) ||
       examples(turn).some(example => normalizeReply(example.en) === normalizeReply(normalized));
     if (matched) {
       return {
         matched,
-        en: variant?.en || turn.react || 'Got it! Thanks for telling me.',
-        vi: variant?.vi || turn.reactVi || 'Mình hiểu rồi! Cảm ơn bạn đã chia sẻ.',
+        en: followup?.en || variant?.en || turn.react || 'Got it! Thanks for telling me.',
+        vi: followup?.vi || variant?.vi || turn.reactVi || 'Mình hiểu rồi! Cảm ơn bạn đã chia sẻ.',
       };
     }
     if (/^(?:thanks(?: a lot| so much)?|thank you(?:(?: so| very) much)?)\b[.! ]*$/i.test(normalized)) {
@@ -89,7 +89,7 @@ export const openPractice = (() => {
     const voiceMode = options.mode === 'voice';
     const mode = voiceMode ? 'voice' : 'chat';
     const trigger = document.activeElement;
-    const turns = lesson.turns;
+    const turns = lesson.turns.slice();
     const partnerName = lesson.partner.split('·')[0].trim();
     const partnerInitial = escapeHtml(partnerName.charAt(0).toUpperCase());
     const lessonIcon = window.icon?.(lesson.icon, 26) || icon('chat', 26);
@@ -109,7 +109,7 @@ export const openPractice = (() => {
         <div class="spr-layout">
           <aside class="spr-sidebar" aria-label="Thông tin bài luyện">
             <div class="spr-lesson-icon">${lessonIcon}</div>
-            <span class="spr-level">${lesson.level === 'advanced' ? 'Nâng cao' : 'Cơ bản'}</span>
+            <span class="spr-level">${escapeHtml(lesson.cefr ?? (lesson.level === 'advanced' ? 'Nâng cao' : 'Cơ bản'))}</span>
             <p class="spr-intro">${escapeHtml(lesson.intro)}</p>
             <div class="spr-roles">
               <div>${icon('user', 16)}<span>Bạn là <strong>${escapeHtml(lesson.role)}</strong></span></div>
@@ -765,7 +765,9 @@ export const openPractice = (() => {
       pauseRecordingReplay();
       stopSpeaking();
       const turn = turns[currentIndex];
-      let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex]);
+      const normalized = response.normalize('NFKC').replace(/[‘’]/g, "'");
+      const followup = !voiceMode && turn.followups?.find(({ when }) => when.test(normalized));
+      let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex], followup);
       if (!feedback.aside) {
         evaluating = true;
         const send = footer.querySelector('.spr-send');
@@ -791,6 +793,10 @@ export const openPractice = (() => {
         }
       }
       if (controller.signal.aborted || !dialog.open) return;
+      if (feedback.matched && followup) {
+        feedback = { ...feedback, en: followup.en, vi: followup.vi };
+        if (currentIndex + 1 < turns.length) turns[currentIndex + 1] = followup.next;
+      }
       const reply = { text: response, feedback };
       const listen = showFeedback(feed.lastElementChild, reply);
       if (feedback.aside) {
@@ -925,6 +931,7 @@ export const openPractice = (() => {
           footer.querySelector('.spr-voice-toggle')?.focus({ preventScroll: true });
           break;
         case 'restart':
+          turns.splice(0, turns.length, ...lesson.turns);
           currentIndex = 0;
           records = [];
           attempts = Array(turns.length).fill(0);

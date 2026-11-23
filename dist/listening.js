@@ -1,5 +1,6 @@
 import { listeningExpansion } from './listening-expansion.js';
 import { gradeOpenAnswer, learningAIStatus } from './learning-ai.js';
+import { renderListeningCourse } from './listening-course.js';
 
 const categories = [
   { id: 'all', label: 'Tất cả' },
@@ -225,7 +226,7 @@ function quiz(item) {
       <p class="listen-quiz-feedback" role="status"></p>
       <div class="listen-quiz-grade" hidden></div>
     </form>
-    <details><summary>Xem đáp án mẫu</summary>
+    <details data-listen-review hidden><summary>Xem đáp án mẫu</summary>
       <p lang="en" data-translate data-translation="${escapeAttribute(vietnamese)}">${english}</p>
       <p>${vietnamese}</p>
       ${item.evidence ? `<p class="listen-quiz-evidence"><strong>Chi tiết trong bài</strong> <span lang="en" data-translate data-translation="${escapeAttribute(item.lines.at(-1)[2])}">“${item.evidence}”</span></p>` : ''}
@@ -272,6 +273,7 @@ function setupQuiz(modal, item) {
   const mode = form.querySelector('.listen-quiz-mode');
   const submit = form.querySelector('.listen-quiz-submit');
   const grade = form.querySelector('.listen-quiz-grade');
+  const review = modal.querySelectorAll('[data-listen-review]');
   const controller = new AbortController();
   const status = learningAIStatus().catch(() => ({ evaluation: false }));
   let pending = false;
@@ -317,6 +319,7 @@ function setupQuiz(modal, item) {
         feedback.dataset.state = result.accepted ? 'success' : 'hint';
         feedback.textContent = `${result.total}/100 · ${result.accepted ? 'Đúng ý' : 'Cần nghe lại'}${result.reaction ? ` · ${result.reaction}` : ''}`;
         displayGrade(grade, result);
+        for (const section of review) section.hidden = false;
         return;
       }
       const matches = item.criteria.filter((criterion) => criterion.test(normalized)).length;
@@ -328,6 +331,7 @@ function setupQuiz(modal, item) {
       } else {
         feedback.textContent = `Thử nghe thêm một lần nhé. ${item.listenHint}`;
       }
+      for (const section of review) section.hidden = false;
     } catch {
       if (controller.signal.aborted || answer.value.trim() !== response) return;
       feedback.dataset.state = 'hint';
@@ -362,7 +366,7 @@ function fitDialogToViewport(modal) {
   function onResize() {
     syncPosition();
     const active = document.activeElement;
-    if (active?.id === 'listen-quiz-answer' && modal.contains(active)) {
+    if (active?.matches('textarea') && modal.contains(active)) {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
@@ -403,7 +407,7 @@ function openItem(item) {
       ${item.watch ? `<a class="listen-watch" href="${item.watch}" target="_blank" rel="noopener noreferrer">${icon('external', 15)} Xem trên trang chính thức</a>` : ''}
       <p class="listen-error" role="status" hidden></p>
       ${item.question ? quiz(item) : ''}
-      ${item.lines ? `<details class="listen-transcript"><summary>Lời thoại và bản dịch</summary><ol>${item.lines.map(([speaker, english, translated]) => `<li>${speaker ? `<strong>${speaker}</strong>` : ''}<div><p lang="en" data-translate data-translation="${escapeAttribute(translated)}">${english}</p><p>${translated}</p></div></li>`).join('')}</ol></details>` : ''}
+      ${item.lines ? `<details class="listen-transcript" data-listen-review hidden><summary>Lời thoại và bản dịch</summary><ol>${item.lines.map(([speaker, english, translated]) => `<li>${speaker ? `<strong>${speaker}</strong>` : ''}<div><p lang="en" data-translate data-translation="${escapeAttribute(translated)}">${english}</p><p>${translated}</p></div></li>`).join('')}</ol></details>` : ''}
       <footer class="listen-credit">
         <span>${item.credit}${item.lines ? ' · Giọng đọc AI Anh–Mỹ (Kokoro)' : ''}</span>
         ${item.source ? `<a href="${item.source}" target="_blank" rel="noopener noreferrer">Nguồn gốc ${icon('external', 13)}</a>` : ''}
@@ -447,17 +451,21 @@ function openItem(item) {
   fitDialogToViewport(modal);
 }
 
-export function renderListening(container) {
+export function renderListening(container, requestedLevel) {
+  renderListeningCourse(container, () => renderQuickListening(container), fitDialogToViewport, requestedLevel);
+}
+
+function renderQuickListening(container) {
   container.innerHTML = `
     <section class="listen-zone" aria-labelledby="listen-heading">
-      <header class="listen-heading"><h1 id="listen-heading">Luyện nghe</h1><p>Nghe tiếng Anh qua những cuộc trò chuyện, câu chuyện nhỏ và phim ngắn.</p></header>
+      <header class="listen-heading"><h1 id="listen-heading">Bài nghe ngắn và phim</h1><p>Các tài liệu nghe bổ sung ngoài lộ trình CEFR.</p><button type="button" class="listen-course-button" data-listen-back>Về lộ trình A1–C1</button></header>
       <section class="listen-hero" aria-labelledby="listen-hero-heading">
         <div class="listen-hero-copy"><span class="listen-hero-icon">${icon('headphones', 24)}</span>
-        <h2 id="listen-hero-heading">Quen tai từng ngày</h2><p>Chọn một bài, nghe thử và xem lời thoại khi cần. Bạn có thể giảm tốc để nghe kỹ hơn.</p></div>
+        <h2 id="listen-hero-heading">Quen tai từng ngày</h2><p>Chọn một bài, nghe thử và trả lời. Bạn có thể giảm tốc để nghe kỹ hơn.</p></div>
         <div class="listen-wave" aria-hidden="true">${bars.map((height) => `<span style="--listen-bar-height:${height}%"></span>`).join('')}</div>
       </section>
       <div class="listen-library-header">
-        <div><h2 id="listen-library-heading" tabindex="-1">Kho luyện nghe</h2><p class="listen-count" role="status"></p></div>
+        <div><h2 id="listen-library-heading" tabindex="-1">Kho tài liệu bổ sung</h2><p class="listen-count" role="status"></p></div>
         <div class="listen-library-controls">
           <div class="listen-filters" aria-label="Loại nội dung" role="group">${categories.map(({ id, label }, i) => `<button type="button" data-listen-filter="${id}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>
           <label class="listen-level-label">Trình độ <select class="listen-level"><option value="all">Tất cả</option>${levels.map(({ id, label }) => `<option value="${id}">${label}</option>`).join('')}</select></label>
@@ -470,6 +478,7 @@ export function renderListening(container) {
       </nav>
     </section>`;
   const grid = container.querySelector('.listen-grid');
+  container.querySelector('[data-listen-back]').addEventListener('click', () => renderListening(container));
   const filters = [...container.querySelectorAll('[data-listen-filter]')];
   const levelFilter = container.querySelector('.listen-level');
   const count = container.querySelector('.listen-count');

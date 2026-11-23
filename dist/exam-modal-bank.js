@@ -2,6 +2,7 @@ export const modalExamBank = [];
 
 function addSet(level, key, topic, instruction, examples, explain) {
   examples.forEach(([sentence, answer, ...distractors], index) => {
+    const answers = Array.isArray(answer) ? answer : [answer];
     const question = {
       id: `mb-${key}-${index + 1}`,
       group: 'modals',
@@ -9,12 +10,12 @@ function addSet(level, key, topic, instruction, examples, explain) {
       topic,
       kind: distractors.length ? 'choice' : 'text',
       prompt: `${instruction} ${sentence}`,
-      answers: [answer],
-      explanation: explain(answer, index),
+      answers,
+      explanation: explain(answers[0], index),
     };
     if (distractors.length) {
       question.options = distractors.slice();
-      question.options.splice(index % 4, 0, answer);
+      question.options.splice(index % 4, 0, answers[0]);
     }
     modalExamBank.push(question);
   });
@@ -33,7 +34,7 @@ addSet('beginner', 'can', 'Can chỉ khả năng', 'Chọn dạng động từ p
   ['Some parrots can ___ words they hear.', 'repeat', 'repeats', 'repeated', 'repeating'],
 ], answer => `Can và can’t đi với động từ nguyên mẫu ${answer}.`);
 
-addSet('beginner', 'permission', 'Can I để xin phép', 'Điền cả cụm can, chủ ngữ và động từ trong ngoặc để xin phép làm việc đó.', [
+addSet('beginner', 'permission', 'Can I để xin phép', 'Dùng can, chủ ngữ I và động từ trong ngoặc để xin phép làm việc đó.', [
   ['(sit) ___ near the window, please?', 'Can I sit'],
   ['(borrow) ___ your blue pen for a minute?', 'Can I borrow'],
   ['(leave) ___ the classroom a little early today?', 'Can I leave'],
@@ -227,7 +228,7 @@ addSet('advanced', 'past-wish', 'Wish diễn tả tiếc nuối về quá khứ'
   ['(not click) Nora opened an ad by mistake. She wishes she ___ on it.', 'had not clicked'],
   ['(take) I went the long way last night. I wish I ___ the shortcut.', 'had taken'],
   ['(book) We didn’t reserve a room. We wish we ___ one earlier.', 'had booked'],
-  ['(not spill) He dropped coffee on his notes yesterday. He wishes he ___ it.', 'had not spilled'],
+  ['(not spill) He dropped coffee on his notes yesterday. He wishes he ___ it.', ['had not spilled', 'had not spilt']],
   ['(save) I closed the draft before saving it. I wish I ___ it first.', 'had saved'],
   ['(read) I skipped the instructions and made a mistake. I wish I ___ them first.', 'had read'],
   ['(not leave) Cora forgot her glasses at home. She wishes she ___ them there.', 'had not left'],
