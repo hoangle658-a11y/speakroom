@@ -2,18 +2,54 @@ const base = new URL('./api/speakroom-ai/', import.meta.url);
 const unavailable = { configured: false, evaluation: false, live: false };
 let pendingStatus;
 
+const errorHints = new Map([
+  ['quota_exceeded', 'Gemini đang giới hạn lượt sử dụng. Bạn có thể thử lại sau.'],
+  ['provider_access', 'Dự án Gemini chưa được cấp quyền cho tính năng này.'],
+  ['gemini_not_configured', 'Speakroom chưa kết nối với dự án Gemini.'],
+  ['provider_invalid_key', 'Gemini không chấp nhận khóa API của Speakroom.'],
+  ['provider_key_restricted', 'Khóa Gemini bị giới hạn quyền truy cập từ Speakroom.'],
+  ['provider_region', 'Gemini từ chối yêu cầu do giới hạn khu vực.'],
+  ['provider_model_unavailable', 'Mô hình Gemini đang dùng chưa khả dụng.'],
+  ['provider_request_rejected', 'Gemini không chấp nhận yêu cầu của Speakroom.'],
+  ['provider_timeout', 'Gemini phản hồi quá chậm. Bạn có thể thử lại sau.'],
+  ['provider_unreachable', 'Speakroom chưa kết nối được với Gemini.'],
+  ['provider_error', 'Gemini chưa xử lý được lượt này.'],
+  ['invalid_provider_response', 'Gemini chưa trả kết quả hợp lệ.'],
+  ['invalid_evaluation', 'Gemini chưa trả kết quả hợp lệ.'],
+  ['sign_in_required', 'Đăng nhập lại để dùng Gemini.'],
+  ['origin_denied', 'Mở bài luyện trực tiếp trên Speakroom để dùng Gemini.'],
+]);
+
+export function learningAIErrorHint(error) {
+  return errorHints.get(error?.code) ?? 'AI tạm thời gián đoạn.';
+}
+
 async function requestJson(url, options, maxWait, signal) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, maxWait);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    abort();
+  }, maxWait);
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
-    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    if (!response.headers.get('content-type')?.includes('application/json')) {
       throw new Error('Response unavailable');
     }
-    return await response.json();
+    const body = await response.json();
+    if (!response.ok) {
+      const code = body?.error?.code;
+      const error = new Error('Response unavailable');
+      if (errorHints.has(code)) error.code = code;
+      throw error;
+    }
+    return body;
+  } catch (error) {
+    if (timedOut) throw Object.assign(new Error('Response timed out'), { code: 'provider_timeout' });
+    throw error;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener('abort', abort);
@@ -58,7 +94,7 @@ export async function gradeOpenAnswer({ signal, ...answer }) {
       typeof item[key] === 'string' && item[key].length <= 2500)
     || !Object.entries(limits).every(([key, max]) => Number.isInteger(item.scores?.[key])
       && item.scores[key] >= 0 && item.scores[key] <= max)) {
-    throw new Error('Evaluation response format');
+    throw Object.assign(new Error('Evaluation response format'), { code: 'invalid_evaluation' });
   }
   return { ...item, total: Object.keys(limits).reduce((sum, key) => sum + item.scores[key], 0) };
 }

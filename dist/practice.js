@@ -1,5 +1,5 @@
 import { voiceClips } from './voice-clips.js';
-import { gradeOpenAnswer, learningAIStatus } from './learning-ai.js';
+import { gradeOpenAnswer, learningAIErrorHint, learningAIStatus } from './learning-ai.js';
 
 export const openPractice = (() => {
   const icons = {
@@ -731,7 +731,7 @@ export const openPractice = (() => {
             </div>
           </div>
         </div>
-        ${feedback.usedFallback ? '<p class="spr-start">AI tạm thời gián đoạn. Lượt này dùng phản hồi của bài luyện.</p>' : ''}
+        ${feedback.fallbackHint ? `<p class="spr-start">${escapeHtml(feedback.fallbackHint)} Lượt này dùng phản hồi của bài luyện.</p>` : ''}
         ${grade ? `<details class="spr-ai-result" ${grade.severity === 'major' ? 'open' : ''}>
           <summary>Phản hồi AI · ${grade.total}/100</summary>
           <p>Ý và ngữ cảnh ${grade.scores.context}/40 · Ngữ pháp ${grade.scores.grammar}/25 · Từ vựng ${grade.scores.vocabulary}/20 · Tự nhiên ${grade.scores.natural}/15</p>
@@ -783,9 +783,9 @@ export const openPractice = (() => {
               scenario: lesson.intro, reference: turn.answer, signal: controller.signal });
             feedback = { ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint };
           }
-        } catch {
+        } catch (error) {
           if (controller.signal.aborted) return;
-          feedback = { ...feedback, usedFallback: true };
+          feedback = { ...feedback, fallbackHint: learningAIErrorHint(error) };
         } finally {
           evaluating = false;
           send.disabled = false;

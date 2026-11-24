@@ -99,23 +99,59 @@ function readContext(payload) {
   return { level: labels.get(payload.level), scenario };
 }
 
-function providerError(response) {
+const restrictedKeyReasons = new Set([
+  'API_KEY_SERVICE_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED',
+  'API_KEY_ANDROID_APP_BLOCKED', 'API_KEY_IOS_APP_BLOCKED', 'API_KEY_BLOCKED', 'SERVICE_DISABLED',
+]);
+const recognizedProviderCodes = new Set([
+  'authentication', 'permission_denied', 'model_not_found', 'not_found', 'parameter_unknown',
+  'invalid_request', 'invalid_argument', 'failed_precondition', 'resource_exhausted',
+  'rate_limit', 'internal', 'service_unavailable', 'unavailable', 'deadline_exceeded',
+]);
+
+async function providerError(response) {
+  let details;
+  try { details = (await response.json())?.error; } catch {}
+  const reason = Array.isArray(details?.details) ? details.details.find(item =>
+    restrictedKeyReasons.has(item?.reason) || ['API_KEY_INVALID', 'API_KEY_EXPIRED', 'FREE_TIER_VERIFICATION_REQUIRED'].includes(item?.reason))?.reason : undefined;
+  const rawCode = typeof details?.code === 'string' ? details.code : details?.status?.toLowerCase?.();
+  const providerCode = recognizedProviderCodes.has(rawCode) ? rawCode : undefined;
+  const upstream = { status: response.status, reason, code: providerCode };
+  const problem = (status, code, message, headers) => ({ failure: error(status, code, message, headers), upstream });
   if (response.status === 429) {
     const retry = response.headers.get('Retry-After');
-    return error(429, 'quota_exceeded', 'Gemini đang giới hạn lượt sử dụng. Hãy thử lại sau.',
+    return problem(429, 'quota_exceeded', 'Gemini đang giới hạn lượt sử dụng. Hãy thử lại sau.',
       /^\d{1,6}$/.test(retry ?? '') ? { 'Retry-After': retry } : undefined);
   }
-  if (response.status === 401 || response.status === 403) {
-    return error(503, 'provider_access', 'Dự án Gemini hiện chưa có quyền sử dụng tính năng này.');
+  const message = typeof details?.message === 'string' ? details.message : '';
+  if (reason === 'API_KEY_INVALID' || reason === 'API_KEY_EXPIRED' || /API key (?:not valid|is invalid|expired|was reported as leaked)/i.test(message)) {
+    return problem(503, 'provider_invalid_key', 'Google không chấp nhận khóa Gemini đang dùng. Hãy kiểm tra khóa trong AI Studio.');
   }
-  return error(502, 'provider_error', 'Gemini chưa xử lý được yêu cầu này. Hãy thử lại sau.');
+  if (restrictedKeyReasons.has(reason)) {
+    return problem(503, 'provider_key_restricted', 'Cài đặt của khóa hoặc dự án đang chặn yêu cầu Gemini từ Speakroom.');
+  }
+  if (/user location is not supported|is not available in your (?:country|region)/i.test(message)) {
+    return problem(503, 'provider_region', 'Google không hỗ trợ yêu cầu Gemini Free Tier từ khu vực máy chủ hiện tại.');
+  }
+  if (response.status === 404 && (providerCode === 'model_not_found' || /model\b.*(?:not found|not supported)/i.test(message))) {
+    return problem(503, 'provider_model_unavailable', 'Mô hình Gemini chưa khả dụng với dự án hiện tại.');
+  }
+  if (response.status === 401 || response.status === 403) {
+    return problem(503, 'provider_access', 'Dự án Gemini hiện chưa có quyền sử dụng tính năng này.');
+  }
+  if (response.status === 400 || response.status === 404) {
+    return problem(502, 'provider_request_rejected', 'Gemini từ chối định dạng yêu cầu hoặc đường dẫn API.');
+  }
+  return problem(502, 'provider_error', 'Gemini chưa xử lý được yêu cầu này. Hãy thử lại sau.');
 }
 
 async function postGemini(path, key, body, revision) {
+  const signal = AbortSignal.timeout(18_000);
+  const timeout = () => ({ failure: error(504, 'provider_timeout', 'Gemini chưa phản hồi trong thời gian chờ.') });
   let response;
   try {
     response = await fetch(apiRoot + path, {
-      method: 'POST',
+      method: body === undefined ? 'GET' : 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': key,
@@ -124,16 +160,19 @@ async function postGemini(path, key, body, revision) {
       body: JSON.stringify(body),
       // Workers support manual redirects. Keep the API key on the original host.
       redirect: 'manual',
-      signal: AbortSignal.timeout(18_000),
+      signal,
     });
   } catch {
-    return { failure: error(502, 'provider_unreachable', 'Chưa kết nối được với Gemini. Hãy thử lại sau.') };
+    return signal.aborted ? timeout() : { failure: error(502, 'provider_unreachable', 'Chưa kết nối được với Gemini. Hãy thử lại sau.') };
   }
-  if (!response.ok) return { failure: providerError(response) };
+  if (!response.ok) {
+    const rejected = await providerError(response);
+    return signal.aborted ? timeout() : rejected;
+  }
   try {
     return { data: await response.json() };
   } catch {
-    return { failure: error(502, 'invalid_provider_response', 'Gemini đã trả về dữ liệu không hợp lệ.') };
+    return signal.aborted ? timeout() : { failure: error(502, 'invalid_provider_response', 'Gemini đã trả về dữ liệu không hợp lệ.'), upstream: { status: response.status } };
   }
 }
 
@@ -158,7 +197,7 @@ function validateEvaluation(candidate, original) {
   return { accepted: candidate.accepted, severity: candidate.severity, scores, total, original, ...feedback };
 }
 
-async function evaluate(key, payload, context) {
+async function evaluate(key, payload, context, probe) {
   const prompt = cleanText(payload.prompt, 1000);
   const answer = cleanText(payload.answer, 800);
   if (!prompt || !answer) return error(400, 'invalid_answer', 'Hãy nhập cả câu hỏi và câu trả lời.');
@@ -167,7 +206,7 @@ async function evaluate(key, payload, context) {
     return error(400, 'invalid_reference', 'Câu trả lời tham khảo chưa đúng định dạng.');
   }
 
-  const { failure, data } = await postGemini('/interactions', key, {
+  const { failure, data, upstream } = await postGemini('/interactions', key, {
     model: evaluationModel,
     system_instruction: evaluationInstructions,
     input: JSON.stringify({ ...context, prompt, answer, ...(reference ? { reference } : {}) }),
@@ -175,9 +214,9 @@ async function evaluate(key, payload, context) {
     generation_config: { max_output_tokens: 1200, thinking_level: 'low' },
     response_format: { type: 'text', mime_type: 'application/json', schema: evaluationSchema },
   }, '2026-05-20');
-  if (failure) return failure;
+  if (failure) return probe ? diagnosticResult(failure, upstream) : failure;
   if (data?.status && data.status !== 'completed') {
-    return error(502, 'invalid_evaluation', 'Gemini chưa trả về đánh giá hoàn chỉnh.');
+    return probe ? json({ ok: false, step: 'interaction_incomplete', status: 200 }) : invalidEvaluation();
   }
 
   let result;
@@ -189,7 +228,41 @@ async function evaluate(key, payload, context) {
       try { result = validateEvaluation(JSON.parse(text), answer); } catch {}
     }
   }
-  return result ? json(result) : error(502, 'invalid_evaluation', 'Gemini chưa trả về đánh giá hoàn chỉnh.');
+  if (probe) return json(result ? { ok: true, model: evaluationModel, status: 200 }
+    : { ok: false, step: 'evaluation_output_invalid', hasSteps: Array.isArray(data?.steps), status: 200 });
+  return result ? json(result) : invalidEvaluation();
+}
+
+function invalidEvaluation() {
+  return error(502, 'invalid_evaluation', 'Gemini chưa trả về đánh giá hoàn chỉnh.');
+}
+
+async function diagnosticResult(failure, upstream) {
+  const body = await failure.json();
+  return json({ ok: false, error: body.error.code, appStatus: failure.status, upstream });
+}
+
+async function checkConnection(request, env) {
+  const expected = env.GEMINI_DIAGNOSTIC_TOKEN;
+  if (request.method !== 'POST' || typeof expected !== 'string' || !/^\d{13}\.[a-f0-9]{64}$/.test(expected)
+      || Math.abs(Date.now() - Number(expected.slice(0, 13))) > 20 * 60_000) {
+    return error(404, 'route_not_found', 'Không tìm thấy tính năng này.');
+  }
+  const probe = await readJson(request);
+  const supplied = probe?.token;
+  if (typeof supplied !== 'string' || supplied.length !== expected.length) return error(404, 'route_not_found', 'Không tìm thấy tính năng này.');
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i += 1) mismatch |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  if (mismatch) return error(404, 'route_not_found', 'Không tìm thấy tính năng này.');
+  const key = typeof env.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
+  if (!key || env.GEMINI_FREE_TIER_CONFIRMED !== 'true') return json({ ok: false, error: 'gemini_not_configured' });
+  if (probe.mode === 'metadata') {
+    const { failure, data, upstream } = await postGemini(`/models/${evaluationModel}`, key);
+    if (failure) return diagnosticResult(failure, upstream);
+    return json({ ok: true, status: 200, model: evaluationModel, canGenerate: data?.supportedGenerationMethods?.includes('generateContent') === true });
+  }
+  const payload = { level: 'beginner', scenario: 'A cafe practice exercise.', prompt: 'What would you like?', answer: 'Could I have a cup of tea, please?', reference: 'A cup of tea, please.' };
+  return evaluate(key, payload, readContext(payload), true);
 }
 
 function liveInstructions(context) {
@@ -232,6 +305,7 @@ async function liveToken(key, context) {
 
 export async function handleGeminiLearning(request, env = {}) {
   const { pathname, origin } = new URL(request.url);
+  if (pathname === '/api/speakroom-ai/connection-check') return checkConnection(request, env);
   const method = routes.get(pathname);
   if (!method) return null;
   if (request.method !== method) return error(405, 'method_not_allowed', 'Phương thức này không được hỗ trợ.', { Allow: method });
