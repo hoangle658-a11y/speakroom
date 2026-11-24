@@ -114,7 +114,8 @@ async function providerError(response) {
   try { details = (await response.json())?.error; } catch {}
   const reason = Array.isArray(details?.details) ? details.details.find(item =>
     restrictedKeyReasons.has(item?.reason) || ['API_KEY_INVALID', 'API_KEY_EXPIRED', 'FREE_TIER_VERIFICATION_REQUIRED'].includes(item?.reason))?.reason : undefined;
-  const rawCode = typeof details?.code === 'string' ? details.code : details?.status?.toLowerCase?.();
+  const rawCode = typeof details?.code === 'string' ? details.code
+    : typeof details?.status === 'string' ? details.status.toLowerCase() : undefined;
   const providerCode = recognizedProviderCodes.has(rawCode) ? rawCode : undefined;
   const upstream = { status: response.status, reason, code: providerCode };
   const problem = (status, code, message, headers) => ({ failure: error(status, code, message, headers), upstream });
@@ -145,7 +146,7 @@ async function providerError(response) {
   return problem(502, 'provider_error', 'Gemini chưa xử lý được yêu cầu này. Hãy thử lại sau.');
 }
 
-async function postGemini(path, key, body, revision) {
+async function postGemini(path, key, body) {
   const signal = AbortSignal.timeout(18_000);
   const timeout = () => ({ failure: error(504, 'provider_timeout', 'Gemini chưa phản hồi trong thời gian chờ.') });
   let response;
@@ -155,7 +156,6 @@ async function postGemini(path, key, body, revision) {
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': key,
-        ...(revision ? { 'Api-Revision': revision } : {}),
       },
       body: JSON.stringify(body),
       // Workers support manual redirects. Keep the API key on the original host.
@@ -197,7 +197,7 @@ function validateEvaluation(candidate, original) {
   return { accepted: candidate.accepted, severity: candidate.severity, scores, total, original, ...feedback };
 }
 
-async function evaluate(key, payload, context, probe) {
+async function evaluate(key, payload, context, probe, model = evaluationModel) {
   const prompt = cleanText(payload.prompt, 1000);
   const answer = cleanText(payload.answer, 800);
   if (!prompt || !answer) return error(400, 'invalid_answer', 'Hãy nhập cả câu hỏi và câu trả lời.');
@@ -206,30 +206,28 @@ async function evaluate(key, payload, context, probe) {
     return error(400, 'invalid_reference', 'Câu trả lời tham khảo chưa đúng định dạng.');
   }
 
-  const { failure, data, upstream } = await postGemini('/interactions', key, {
-    model: evaluationModel,
-    system_instruction: evaluationInstructions,
-    input: JSON.stringify({ ...context, prompt, answer, ...(reference ? { reference } : {}) }),
-    store: false,
-    generation_config: { max_output_tokens: 1200, thinking_level: 'low' },
-    response_format: { type: 'text', mime_type: 'application/json', schema: evaluationSchema },
-  }, '2026-05-20');
+  const input = JSON.stringify({ ...context, prompt, answer, ...(reference ? { reference } : {}) });
+  const { failure, data, upstream } = await postGemini(`/models/${model}:generateContent`, key, {
+    systemInstruction: { parts: [{ text: evaluationInstructions }] },
+    contents: [{ role: 'user', parts: [{ text: input }] }],
+    generationConfig: {
+      maxOutputTokens: 2048,
+      thinkingConfig: { thinkingLevel: 'LOW' },
+      responseMimeType: 'application/json',
+      responseJsonSchema: evaluationSchema,
+    },
+  });
   if (failure) return probe ? diagnosticResult(failure, upstream) : failure;
-  if (data?.status && data.status !== 'completed') {
-    return probe ? json({ ok: false, step: 'interaction_incomplete', status: 200 }) : invalidEvaluation();
-  }
 
   let result;
-  if (Array.isArray(data?.steps)) {
-    const output = data.steps.findLast(step => step?.type === 'model_output' && step.status === 'done');
-    if (Array.isArray(output?.content)) {
-      const text = output.content.filter(part => part?.type === 'text' && typeof part.text === 'string')
-        .map(part => part.text).join('');
-      try { result = validateEvaluation(JSON.parse(text), answer); } catch {}
-    }
+  const candidate = data?.candidates?.[0];
+  if ((!candidate?.finishReason || candidate.finishReason === 'STOP') && Array.isArray(candidate?.content?.parts)) {
+    const text = candidate.content.parts.filter(part => !part?.thought && typeof part?.text === 'string')
+      .map(part => part.text).join('');
+    try { result = validateEvaluation(JSON.parse(text), answer); } catch {}
   }
-  if (probe) return json(result ? { ok: true, model: evaluationModel, status: 200 }
-    : { ok: false, step: 'evaluation_output_invalid', hasSteps: Array.isArray(data?.steps), status: 200 });
+  if (probe) return json(result ? { ok: true, model, status: 200 }
+    : { ok: false, step: candidate?.finishReason === 'MAX_TOKENS' ? 'output_limit' : 'evaluation_output_invalid', status: 200 });
   return result ? json(result) : invalidEvaluation();
 }
 
@@ -262,7 +260,7 @@ async function checkConnection(request, env) {
     return json({ ok: true, status: 200, model: evaluationModel, canGenerate: data?.supportedGenerationMethods?.includes('generateContent') === true });
   }
   const payload = { level: 'beginner', scenario: 'A cafe practice exercise.', prompt: 'What would you like?', answer: 'Could I have a cup of tea, please?', reference: 'A cup of tea, please.' };
-  return evaluate(key, payload, readContext(payload), true);
+  return evaluate(key, payload, readContext(payload), true, probe.mode === 'flash' ? 'gemini-3.8-flash' : evaluationModel);
 }
 
 function liveInstructions(context) {
