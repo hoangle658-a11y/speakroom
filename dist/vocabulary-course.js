@@ -111,7 +111,7 @@ function exerciseMarkup(exercise, index) {
       <input type="radio" name="${questionId}" value="${escapeHtml(option)}" required>
       <span class="grammar-option-letter" aria-hidden="true">${String.fromCharCode(65 + optionIndex)}</span>
       <span lang="en">${escapeHtml(option)}</span>
-    </label>`).join('')}</div>` : `<input class="vocabulary-input" name="${questionId}" type="text" required lang="en" autocomplete="off"
+    </label>`).join('')}</div>` : `<input class="vocabulary-input" name="${questionId}" type="text" required lang="en" autocomplete="off" data-enter-submit enterkeyhint="done"
       aria-labelledby="${questionId}-label" placeholder="Điền bằng tiếng Anh">`}
     <div class="grammar-feedback vocabulary-feedback" aria-live="polite" hidden></div>
   </fieldset>`;
@@ -147,8 +147,11 @@ function lessonMarkup(lesson) {
     </section>
     <section class="grammar-panel vocabulary-task" aria-labelledby="vocabulary-production">
       <h2 id="vocabulary-production">Tự nói hoặc viết</h2>
-      <label for="vocab-output">${escapeHtml(task.prompt)}</label>
-      <textarea class="vocabulary-input" id="vocab-output" lang="en" rows="4" placeholder="Thử viết vài câu bằng tiếng Anh hoặc nói thành tiếng"></textarea>
+      <form data-vocab-production>
+        <label for="vocab-output">${escapeHtml(task.prompt)}</label>
+        <textarea class="vocabulary-input" id="vocab-output" lang="en" rows="4" placeholder="Thử viết vài câu bằng tiếng Anh hoặc nói thành tiếng" data-enter-submit enterkeyhint="done" aria-describedby="vocab-output-keys" required></textarea>
+        <p id="vocab-output-keys">Enter để xem bài mẫu · Shift+Enter để xuống dòng</p>
+      </form>
       <p class="vocabulary-check-title">Tự kiểm tra khi làm xong</p>
       <ul>${task.checklist.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
       <details class="vocabulary-model">
@@ -204,9 +207,15 @@ export function renderVocabulary(container, requestedLevel) {
     }
   }
   function onSubmit(event) {
-    if (!currentLesson || !event.target.matches('[data-vocab-form]')) return;
+    if (!currentLesson || !event.target.matches('[data-vocab-form], [data-vocab-production]')) return;
     event.preventDefault();
-    checkExercises(event.target, currentLesson);
+    if (event.target.hasAttribute('data-vocab-form')) {
+      checkExercises(event.target, currentLesson);
+    } else if (event.target.querySelector('textarea').value.trim()) {
+      const example = container.querySelector('.vocabulary-model');
+      example.open = true;
+      example.querySelector('summary').focus();
+    }
   }
   showLibrary(false);
   container.addEventListener('click', onClick);

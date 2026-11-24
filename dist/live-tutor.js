@@ -2,6 +2,7 @@ const LIVE_SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.genera
 const PCM_RATE = 16000;
 const CAPTURE_PROCESSOR = 'speakroom-microphone';
 const FRAME_SAMPLES = 800;
+const TRANSCRIPT_FLUSH_MS = 2_000;
 
 // The browser and the AudioWorklet load this module in separate contexts.
 if (typeof AudioWorkletProcessor !== 'undefined') {
@@ -112,10 +113,22 @@ function sendMessage(session, message) {
   return true;
 }
 
+function audioOffset(value) {
+  if (typeof value !== 'string' || !/^\d+(?:\.\d+)?s$/.test(value)) return null;
+  return Number.parseFloat(value);
+}
+
+function appendTranscript(previous, next) {
+  if (next.startsWith(previous)) return next;
+  if (previous.startsWith(next)) return previous;
+  return previous + next;
+}
+
 function releaseSession(session) {
   session.request.abort();
   clearTimeout(session.connectionTimeout);
   clearTimeout(session.expiryTimeout);
+  clearTimeout(session.transcriptTimeout);
   if (session.socket) {
     session.socket.onopen = session.socket.onmessage = session.socket.onclose = session.socket.onerror = null;
     session.socket.close();
@@ -178,7 +191,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
           <p data-live-empty class="live-empty">Lời nói của bạn và gia sư sẽ hiện tại đây.</p>
           <form data-live-form class="live-text" hidden>
             <label for="live-message">Tin nhắn tiếng Anh</label>
-            <textarea id="live-message" data-live-text rows="3" lang="en-US" placeholder="Gõ tin nhắn bằng tiếng Anh…"
+            <textarea id="live-message" data-live-text data-enter-submit enterkeyhint="send" rows="3" lang="en-US" placeholder="Gõ tin nhắn bằng tiếng Anh…"
               maxlength="500" autocomplete="off" spellcheck="true"></textarea>
             <button type="submit">Gửi</button>
           </form>
@@ -221,11 +234,13 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     level.disabled = scenario.disabled = Boolean(session);
     end.hidden = !session;
     end.textContent = session?.ready ? 'Kết thúc' : 'Hủy';
-    mute.hidden = form.hidden = !session?.ready;
+    mute.hidden = form.hidden = !session?.ready || Boolean(session?.closing);
+    end.disabled = Boolean(session?.closing);
     mute.setAttribute('aria-pressed', String(Boolean(session?.muted)));
     mute.textContent = session?.muted ? 'Bật micrô' : 'Tắt micrô';
     if (session?.ready) {
-      if (session.goingAway) setStatus('Phiên này sắp kết thúc', 'ready');
+      if (session.closing) setStatus('Đang hoàn tất bản chép lời…', 'ready');
+      else if (session.goingAway) setStatus('Phiên này sắp kết thúc', 'ready');
       else if (session.speakers.size) setStatus('Gia sư đang nói', 'speaking');
       else if (session.muted) setStatus('Micrô đang tắt', 'ready');
       else setStatus('Đang nghe bạn', 'ready');
@@ -235,14 +250,21 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   function stop(message, state = '') {
     const ending = session;
     session = undefined;
-    if (ending) releaseSession(ending);
+    if (ending) {
+      for (const speech of ending.speechTurns) {
+        if (!speech.line.textContent) speech.line.parentElement.remove();
+      }
+      empty.hidden = Boolean(lines.querySelector('.live-line:not([hidden])'));
+      releaseSession(ending);
+    }
     if (message) setStatus(message, state);
     refreshControls();
   }
 
-  function newLine(role) {
+  function newLine(role, hidden = false) {
     const row = document.createElement('article');
     row.className = `live-line live-line-${role}`;
+    row.hidden = hidden;
     const name = document.createElement('span');
     name.textContent = role === 'tutor' ? 'Gia sư' : 'Bạn';
     const content = document.createElement('p');
@@ -250,22 +272,86 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     row.append(name, content);
     lines.append(row);
     if (lines.children.length > 160) lines.firstElementChild.remove();
-    empty.hidden = true;
     return content;
   }
 
-  function addTranscript(current, role, transcription) {
-    if (!transcription) return;
-    if (transcription.text) {
-      const atEnd = lines.scrollHeight - lines.clientHeight - lines.scrollTop < 60;
-      current.entries[role] ||= newLine(role);
-      const paragraph = current.entries[role];
-      const previous = paragraph.textContent;
-      const text = transcription.text;
-      paragraph.textContent = (text.startsWith(previous) ? text : previous + text).slice(0, 8000);
-      if (atEnd) lines.scrollTop = lines.scrollHeight;
+  function showLine(line, text, { draft = false, language } = {}) {
+    const atEnd = lines.scrollHeight - lines.clientHeight - lines.scrollTop < 60;
+    line.textContent = text.slice(0, 8000);
+    if (typeof language === 'string' && /^[a-z]{2,3}(?:-[a-z\d]{2,8})*$/i.test(language)) line.lang = language;
+    const row = line.parentElement;
+    row.hidden = false;
+    row.toggleAttribute('data-live-draft', draft);
+    empty.hidden = true;
+    if (atEnd) lines.scrollTop = lines.scrollHeight;
+  }
+
+  function newSpeech(current, start) {
+    const speech = { start, end: null, lastOffset: null, line: newLine('learner', true), text: '', complete: false, detected: false };
+    current.speechTurns.push(speech);
+    if (current.speechTurns.length > 12) {
+      const oldest = current.speechTurns.shift();
+      if (!oldest.line.textContent) oldest.line.parentElement.remove();
     }
-    if (transcription.finished) current.entries[role] = undefined;
+    return speech;
+  }
+
+  function markVoiceActivity(current, activity) {
+    const offset = audioOffset(activity?.audioOffset);
+    const latest = current.speechTurns.at(-1);
+    if (activity?.type === 'ACTIVITY_START') {
+      const speech = latest && !latest.complete && !latest.detected ? latest : newSpeech(current, offset);
+      speech.start ??= offset;
+      speech.detected = true;
+    } else if (activity?.type === 'ACTIVITY_END' && latest) {
+      latest.end = offset;
+    }
+  }
+
+  function addLearnerTranscript(current, transcription, interim = false) {
+    if (!transcription) return;
+    const text = typeof transcription.text === 'string' ? transcription.text : '';
+    const start = audioOffset(transcription.startOffset);
+    // Input captions can arrive before or after the tutor's turn. Match their own audio offsets when present.
+    let speech = start === null ? undefined : current.speechTurns.findLast(turn => {
+      if (turn.start === null || turn.start > start + 0.15) return false;
+      if (turn.end !== null) return start <= turn.end;
+      return start <= turn.start + 0.15 || (turn.detected && !turn.complete);
+    });
+    if (!speech) {
+      speech = interim
+        ? current.speechTurns.findLast(turn => !turn.complete)
+        : current.speechTurns.find(turn => !turn.complete);
+    }
+    if (!speech && text) speech = newSpeech(current, start);
+    if (!speech) return;
+    if (interim) {
+      if (text && !speech.complete) showLine(speech.line, appendTranscript(speech.text, text), {
+        draft: true, language: transcription.languageCode,
+      });
+      return;
+    }
+    speech.text = start !== null && speech.lastOffset !== null && start > speech.lastOffset
+      ? speech.text + text
+      : appendTranscript(speech.text, text);
+    if (start !== null) speech.lastOffset = start;
+    speech.end ??= audioOffset(transcription.endOffset);
+    // Current REST finals need no marker; older SDK shapes may send unfinished deltas first.
+    speech.complete = transcription.finished !== false;
+    if (speech.text) showLine(speech.line, speech.text, {
+      draft: !speech.complete, language: transcription.languageCode,
+    });
+  }
+
+  function addTutorTranscript(current, transcription) {
+    if (!transcription) return;
+    if (typeof transcription.text === 'string' && transcription.text) {
+      current.tutorLine ||= newLine('tutor');
+      showLine(current.tutorLine, appendTranscript(current.tutorLine.textContent, transcription.text), {
+        language: transcription.languageCode,
+      });
+    }
+    if (transcription.finished) current.tutorLine = undefined;
   }
 
   function receive(current, event) {
@@ -291,14 +377,16 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       current.goingAway = true;
       refreshControls();
     }
+    markVoiceActivity(current, message.voiceActivity);
     const content = message.serverContent;
     if (!content) return;
-    addTranscript(current, 'learner', content.inputTranscription);
+    addLearnerTranscript(current, content.interimInputTranscription, true);
+    addLearnerTranscript(current, content.inputTranscription);
+    if (current.closing) return;
     if (content.interrupted) {
       stopPlayback(current);
-      current.entries.tutor = undefined;
     }
-    addTranscript(current, 'tutor', content.outputTranscription);
+    addTutorTranscript(current, content.outputTranscription);
     if (!content.interrupted) {
       try {
         for (const part of content.modelTurn?.parts || []) {
@@ -309,7 +397,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
         return;
       }
     }
-    if (content.turnComplete) current.entries.tutor = undefined;
+    if (content.generationComplete || content.interrupted || content.turnComplete) current.tutorLine = undefined;
     refreshControls();
   }
 
@@ -322,7 +410,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     }
     const current = {
       muted: false, ready: false, nextPlayback: 0,
-      entries: {}, speakers: new Set(), request: new AbortController(),
+      speechTurns: [], speakers: new Set(), request: new AbortController(),
       update: () => { if (session === current) refreshControls(); }
     };
     session = current;
@@ -353,8 +441,10 @@ export function renderLiveTutor(container, { openGuided } = {}) {
         if (session === current) stop('Luồng micrô bị gián đoạn. Bạn có thể bắt đầu lại.', 'error');
       };
       current.capture.port.onmessage = ({ data }) => {
-        if (session === current && current.ready && !current.muted && current.socket.bufferedAmount < 131072) {
-          sendMessage(current, { realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: encodePcm(data) } } });
+        if (session === current && current.ready && !current.muted && !current.closing && current.socket.bufferedAmount < 131072) {
+          if (sendMessage(current, { realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: encodePcm(data) } } })) {
+            current.sentAudio = true;
+          }
         }
       };
       current.connectionTimeout = setTimeout(() => {
@@ -397,7 +487,10 @@ export function renderLiveTutor(container, { openGuided } = {}) {
         if (session === current) stop('Kết nối gia sư gặp lỗi. Bạn có thể thử lại.', 'error');
       };
       socket.onclose = event => {
-        if (session === current) stop('Phiên đã đóng. Bạn có thể bắt đầu phiên mới.', event.wasClean ? '' : 'error');
+        if (session === current) {
+          if (current.closing) stop('Phiên đã kết thúc.');
+          else stop('Phiên đã đóng. Bạn có thể bắt đầu phiên mới.', event.wasClean ? '' : 'error');
+        }
       };
       lines.replaceChildren();
       empty.hidden = false;
@@ -407,7 +500,21 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   }
 
   start.addEventListener('click', begin);
-  end.addEventListener('click', () => stop('Phiên đã kết thúc.'));
+  end.addEventListener('click', () => {
+    const current = session;
+    if (!current?.ready || !current.sentAudio) {
+      stop('Phiên đã kết thúc.');
+      return;
+    }
+    current.closing = true;
+    current.stream.getTracks().forEach(track => track.stop());
+    stopPlayback(current);
+    if (!current.muted) sendMessage(current, { realtimeInput: { audioStreamEnd: true } });
+    refreshControls();
+    current.transcriptTimeout = setTimeout(() => {
+      if (session === current) stop('Phiên đã kết thúc.');
+    }, TRANSCRIPT_FLUSH_MS);
+  });
   mute.addEventListener('click', () => {
     if (!session?.ready) return;
     session.muted = !session.muted;
@@ -419,10 +526,9 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     const text = input.value.trim();
-    if (!session?.ready || !text) return;
+    if (!session?.ready || session.closing || !text) return;
     if (sendMessage(session, { realtimeInput: { text } })) {
-      session.entries.learner = undefined;
-      addTranscript(session, 'learner', { text, finished: true });
+      showLine(newLine('learner'), text);
       input.value = '';
     }
   });

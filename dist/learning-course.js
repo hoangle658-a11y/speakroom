@@ -218,7 +218,8 @@ export function renderLiteracy(container, skill, requestedLevel) {
   function writingExercise(unit) {
     return '<form class="course-paper course-exercise" data-writing><h2>Nhiệm vụ viết</h2><p lang="en">' + html(unit.task) + '</p>' +
       '<label class="course-writing-label" for="literacy-draft">Bản nháp tiếng Anh</label>' +
-      '<textarea id="literacy-draft" name="draft" lang="en" spellcheck="true" required rows="8" placeholder="Viết câu trả lời của bạn…">' + html(draft) + '</textarea>' +
+      '<textarea id="literacy-draft" name="draft" lang="en" spellcheck="true" required rows="8" placeholder="Viết câu trả lời của bạn…" data-enter-submit enterkeyhint="done" aria-describedby="literacy-draft-keys">' + html(draft) + '</textarea>' +
+      '<p class="course-draft-status" id="literacy-draft-keys">Enter để đối chiếu bài mẫu · Shift+Enter để xuống dòng</p>' +
       '<p class="course-draft-status" data-draft-status role="status"></p>' +
       (writingReviewed ? '<section class="course-writing-review" tabindex="-1" data-review><h3>Một cách viết tham khảo</h3><p lang="en" class="course-preserve-lines">' + html(unit.model) + '</p>' +
         '<h3>Tự kiểm tra bản nháp</h3><ul>' + unit.plan.map(step => '<li>' + html(step) + '</li>').join('') +

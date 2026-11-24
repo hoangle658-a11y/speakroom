@@ -16,6 +16,7 @@ import { grammarCommunicationBank } from './grammar-communication-bank.js';
 import { grammarPassageBank } from './grammar-passage-bank.js';
 import { grammarSourceBank } from './grammar-source-bank.js';
 import { escapeHtml, normalizeAnswer } from './grammar.js';
+import { isAnswerEnter } from './answer-keys.js';
 
 const levels = new Map([
   ['mixed', 'Trộn cấp độ'], ['A1', 'A1 · Nhập môn'], ['A2', 'A2 · Cơ bản'],
@@ -392,7 +393,7 @@ function questionMarkup(id, index) {
   }
   return `<div id="exam-question-${number}" class="exam-question" tabindex="-1">
     <label class="exam-text-label" for="exam-answer-${id}">${prompt}</label>
-    <textarea id="exam-answer-${id}" class="exam-text" lang="en-US" data-exam-answer="${id}" rows="2"
+    <textarea id="exam-answer-${id}" class="exam-text" lang="en-US" data-exam-answer="${id}" rows="2" enterkeyhint="next"
       maxlength="160" autocomplete="off" autocorrect="off" spellcheck="true" placeholder="Nhập câu trả lời">
 ${escapeHtml(answer)}</textarea>
   </div>`;
@@ -415,7 +416,7 @@ function runMarkup() {
       <aside class="exam-sidebar"><h2>Danh sách câu hỏi</h2>
         <nav class="exam-map" aria-label="Đi đến câu hỏi">${run.ids.map((id, index) => `<button type="button" data-exam-goto="${index + 1}"
           data-answered="${Boolean(run.answers[id]?.trim())}" aria-label="Câu ${index + 1}, ${run.answers[id]?.trim() ? 'đã trả lời' : 'chưa trả lời'}">${index + 1}</button>`).join('')}</nav>
-        <small>Bạn có thể đổi đáp án trước khi nộp.</small>
+        <small>Nhấn Enter trong ô trả lời để sang câu tiếp theo. Bạn có thể đổi đáp án trước khi nộp.</small>
         <button class="exam-secondary" type="submit" form="exam-form">Nộp bài ${icon('check', 16)}</button>
       </aside>
       <form class="exam-questions" id="exam-form" autocomplete="off">
@@ -622,6 +623,22 @@ export function renderGrammarExam(container, requestedLevel) {
     finish();
   }
 
+  function onAnswerKey(event) {
+    if (!run || !isAnswerEnter(event)) return;
+    const field = event.target;
+    if (event.repeat && field.matches('[type="submit"]')) {
+      event.preventDefault();
+      return;
+    }
+    if (!field.matches('textarea[data-exam-answer]')) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    const next = field.closest('.exam-question').nextElementSibling;
+    if (run.answers[field.dataset.examAnswer] !== field.value) onAnswer(event);
+    if (run) (next?.querySelector('[data-exam-answer]:checked') ??
+      next?.querySelector('[data-exam-answer], button[type="submit"]'))?.focus();
+  }
+
   function onAnswerFocus(event) {
     if (!run || !event.target.hasAttribute('data-exam-answer')) return;
     const header = container.querySelector('.exam-run-head');
@@ -646,6 +663,7 @@ export function renderGrammarExam(container, requestedLevel) {
   container.addEventListener('change', onReviewTopicChange);
   container.addEventListener('focusin', onAnswerFocus);
   container.addEventListener('submit', onSubmit);
+  container.addEventListener('keydown', onAnswerKey);
   window.visualViewport?.addEventListener('resize', onViewportResize);
   if (!nativeTextSizing) window.addEventListener('resize', sizeTextAnswers);
   return () => {
@@ -656,6 +674,7 @@ export function renderGrammarExam(container, requestedLevel) {
     container.removeEventListener('change', onReviewTopicChange);
     container.removeEventListener('focusin', onAnswerFocus);
     container.removeEventListener('submit', onSubmit);
+    container.removeEventListener('keydown', onAnswerKey);
     window.visualViewport?.removeEventListener('resize', onViewportResize);
     if (!nativeTextSizing) window.removeEventListener('resize', sizeTextAnswers);
   };

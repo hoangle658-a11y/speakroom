@@ -76,7 +76,7 @@ function questionMarkup(question, index) {
   const fields = options ? `<div class="listen-course-choices">${options.map(([value, label]) =>
     `<label lang="en"><input name="${name}" type="radio" value="${value}" required> ${text(label)}</label>`).join('')}</div>` :
     `<label class="listen-course-input-label" for="${name}">Câu trả lời của bạn</label>
-      <textarea id="${name}" name="${name}" rows="2" maxlength="400" lang="en" spellcheck="true" wrap="soft" autocorrect="off" required></textarea>
+      <textarea id="${name}" name="${name}" rows="2" maxlength="400" lang="en" spellcheck="true" wrap="soft" autocorrect="off" data-enter-submit enterkeyhint="done" required></textarea>
     <details class="listen-course-draft"><summary>Đọc lại câu đã viết</summary><p lang="en"></p></details>`;
   return `<fieldset class="listen-course-question" data-course-question="${index}">
     <legend>${index + 1}. ${prompt}</legend>
@@ -125,7 +125,7 @@ function openCourseLesson(unit, fitViewport) {
       <p class="listen-error" role="status" hidden></p>
       <form class="listen-course-questions" aria-labelledby="listen-course-questions-title">
         <h3 id="listen-course-questions-title" tabindex="-1">${unit.questions.length} câu nghe hiểu</h3>
-        <p>Trả lời bằng tiếng Anh. Hoàn thành bài để mở đáp án, bản dịch và từ vựng.</p>
+        <p>Trả lời bằng tiếng Anh. Khi làm xong, nhấn Enter để nộp bài và xem đáp án, bản dịch, từ vựng.</p>
         ${unit.questions.map(questionMarkup).join('')}
         <button type="submit" class="listen-quiz-submit">Nộp bài nghe</button>
         <button type="button" class="listen-course-button" data-course-reset hidden>Làm lại</button>

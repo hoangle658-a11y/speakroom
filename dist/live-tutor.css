@@ -35,6 +35,7 @@
 .live-empty { color: var(--muted, #59675f); font-size: 13px; line-height: 1.6; margin: 0; }
 .live-line { width: fit-content; max-width: 95%; padding: 10px 12px; border-radius: 13px 13px 13px 3px; background: #edf1e7; color: #254432; overflow-wrap: anywhere; }
 .live-line-learner { justify-self: end; border-radius: 13px 13px 3px 13px; background: #e2efdd; }
+.live-line[data-live-draft] { background: #f3f7ee; outline: 1px dashed #a6ba9d; outline-offset: -1px; }
 .live-line > span { display: block; margin-bottom: 3px; color: #506a55; font-size: 10px; font-weight: 800; }
 .live-line p { margin: 0; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
 .live-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 7px; margin-top: auto; }

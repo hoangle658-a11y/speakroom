@@ -150,8 +150,8 @@ export const openPractice = (() => {
     const turnCount = dialog.querySelector('.spr-turn-count');
     const close = dialog.querySelector('.spr-close');
     const controller = new AbortController();
-    const aiStatus = learningAIStatus();
-    aiStatus.then(status => {
+    const aiStatus = voiceMode ? learningAIStatus() : null;
+    aiStatus?.then(status => {
       if (status.evaluation && !controller.signal.aborted) dialog.querySelector('.spr-scoring-mode').textContent = 'Có phản hồi AI khi kết nối sẵn sàng.';
     });
     const audio = new Audio();
@@ -236,12 +236,12 @@ export const openPractice = (() => {
           </div>` : ''}
           <label for="spr-response">Câu trả lời của bạn</label>
           <div class="spr-composer-input">
-            <textarea id="spr-response" lang="en-US" rows="3" maxlength="600" spellcheck="true" autocorrect="off" autocapitalize="sentences" enterkeyhint="enter" placeholder="Gõ câu trả lời bằng tiếng Anh…" required></textarea>
+            <textarea id="spr-response" data-enter-submit lang="en-US" rows="3" maxlength="600" spellcheck="true" autocorrect="off" autocapitalize="sentences" enterkeyhint="send" placeholder="Gõ câu trả lời bằng tiếng Anh…" required></textarea>
             <button type="submit" class="spr-send" aria-label="Gửi câu trả lời" title="Gửi câu trả lời"><span>Gửi</span>${icon('send', 19)}</button>
           </div>
           ${voiceMode ? '' : `<div class="spr-composer-meta">
             <span class="spr-status" role="status"></span>
-            <span class="spr-shortcut">Ctrl+Enter hoặc ⌘+Enter để gửi</span>
+            <span class="spr-shortcut">Enter để gửi · Shift+Enter để xuống dòng</span>
           </div>`}
         </form>`;
       const input = footer.querySelector('textarea');
@@ -769,7 +769,7 @@ export const openPractice = (() => {
       const normalized = response.normalize('NFKC').replace(/[‘’]/g, "'");
       const followup = !voiceMode && turn.followups?.find(({ when }) => when.test(normalized));
       let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex], followup);
-      if (!feedback.aside) {
+      if (voiceMode && !feedback.aside) {
         evaluating = true;
         const send = footer.querySelector('.spr-send');
         send.disabled = true;
@@ -962,12 +962,6 @@ export const openPractice = (() => {
     }, true);
     dialog.addEventListener('input', event => {
       if (event.target.id === 'spr-response') fitDraft(event.target);
-    });
-    dialog.addEventListener('keydown', event => {
-      if (event.target.id !== 'spr-response' || event.key !== 'Enter' ||
-          !(event.ctrlKey || event.metaKey) || event.isComposing) return;
-      event.preventDefault();
-      event.target.form.requestSubmit();
     });
     dialog.addEventListener('close', () => {
       clearTimeout(advanceTimer);

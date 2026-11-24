@@ -244,7 +244,7 @@ async function liveToken(key, context) {
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
       },
       systemInstruction: { parts: [{ text: liveInstructions(context) }] },
-      inputAudioTranscription: {},
+      inputAudioTranscription: { languageCodes: ['en-US', 'vi-VN'] },
       outputAudioTranscription: {},
     },
   });

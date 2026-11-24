@@ -213,8 +213,8 @@ function quiz(item) {
     <p id="listen-quiz-question" class="listen-quiz-question">${item.question}</p>
     <form class="listen-quiz-form" novalidate>
       <label for="listen-quiz-answer">Câu trả lời của bạn</label>
-      <textarea id="listen-quiz-answer" rows="3" maxlength="300" lang="en-US" spellcheck="true" autocorrect="off" autocapitalize="sentences" wrap="soft" aria-describedby="listen-quiz-question listen-quiz-tip" placeholder="Viết câu trả lời bằng tiếng Anh…" required></textarea>
-      <p id="listen-quiz-tip" class="listen-quiz-tip">Bạn có thể sửa chính tả và đọc lại toàn bộ câu trước khi gửi.</p>
+      <textarea id="listen-quiz-answer" rows="3" maxlength="300" lang="en-US" spellcheck="true" autocorrect="off" autocapitalize="sentences" wrap="soft" aria-describedby="listen-quiz-question listen-quiz-tip" placeholder="Viết câu trả lời bằng tiếng Anh…" data-enter-submit enterkeyhint="send" required></textarea>
+      <p id="listen-quiz-tip" class="listen-quiz-tip">Đọc lại câu trả lời rồi nhấn Enter để gửi.</p>
       <details class="listen-answer-review">
         <summary>Đọc lại câu trả lời</summary>
         <p class="listen-answer-preview" lang="en-US" hidden></p>

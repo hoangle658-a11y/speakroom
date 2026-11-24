@@ -8,6 +8,7 @@ import { chatLessons } from './dialogue-chat-catalog.js';
 import { renderSpeakingCourse } from './speaking-course.js';
 import { renderVocabulary } from './vocabulary-course.js';
 import { cefrLevels, renderCourse, renderLiteracy, renderSources } from './learning-course.js';
+import { enableAnswerKeys } from './answer-keys.js';
 
 const voiceItems = [...lessons, ...speakingDrills];
 
@@ -233,7 +234,7 @@ function renderProgress() {
       const mode = item.mode === 'voice' ? 'Luyện nói' : 'Luyện chat';
       return '<li><strong>' + escapeHtml(lesson?.title || mode) + '</strong><span>' + mode + ' · ' + escapeHtml(item.date) + '</span>' +
         '<span>Khớp ý lần đầu ' + escapeHtml(item.firstPass) + '/' + escapeHtml(item.turns) + ' (' + escapeHtml(item.rate) + '%)' +
-        (Number.isInteger(item.score) ? ' · AI ' + item.score + '/100' : '') + '</span></li>';
+        (item.mode === 'voice' && Number.isInteger(item.score) ? ' · AI ' + item.score + '/100' : '') + '</span></li>';
     }).join('') + '</ul>' : '<p>Kết quả sẽ xuất hiện sau khi bạn hoàn thành bài luyện.</p>') + '</section>';
 }
 
@@ -262,6 +263,7 @@ function route(scroll = false) {
   if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
+enableAnswerKeys();
 updateStreak();
 route();
 window.addEventListener('hashchange', () => route(true));

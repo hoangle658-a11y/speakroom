@@ -129,7 +129,7 @@ function fieldMarkup(exercise, index) {
 
   return `<div class="grammar-question" data-question="${index}">
     <label class="grammar-question-label" for="gq-${index}">${prompt}</label>
-    <textarea id="gq-${index}" name="gq-${index}" rows="3" lang="en-US" autocomplete="off"
+    <textarea id="gq-${index}" name="gq-${index}" rows="3" lang="en-US" autocomplete="off" data-enter-submit enterkeyhint="done"
       autocapitalize="none" autocorrect="off" spellcheck="true" placeholder="Nhập câu trả lời bằng tiếng Anh" required></textarea>
     <div class="grammar-feedback" hidden></div>
   </div>`;
@@ -164,7 +164,7 @@ function topicMarkup(topic) {
     </div>
     <section class="grammar-panel grammar-exercises" aria-labelledby="grammar-exercises">
       <h2 id="grammar-exercises">Bài tập</h2>
-      <p class="grammar-exercises-intro">Trả lời ${topic.exercises.length} câu rồi kiểm tra đáp án và lời giải.</p>
+      <p class="grammar-exercises-intro">Trả lời ${topic.exercises.length} câu rồi nhấn Enter để kiểm tra đáp án và lời giải.</p>
       <form class="grammar-form">
         <div class="grammar-question-list">${topic.exercises.map(fieldMarkup).join('')}</div>
         <div class="grammar-result" role="status" tabindex="-1" hidden></div>
