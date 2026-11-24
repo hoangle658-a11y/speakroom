@@ -752,7 +752,7 @@ body:has(.spr-dialog[open]) {
   background: #29593b;
 }
 
-.spr-record-mode {
+.spr-send-voice {
   display: inline-flex;
   min-height: 44px;
   padding: 8px 11px;
@@ -767,12 +767,12 @@ body:has(.spr-dialog[open]) {
   font-weight: 700;
 }
 
-.spr-record-mode:hover {
+.spr-send-voice:hover {
   border-color: #9cb69b;
   background: var(--spr-green);
 }
 
-.spr-record-mode:disabled {
+.spr-send-voice:disabled {
   opacity: .62;
   cursor: default;
 }
@@ -789,49 +789,6 @@ body:has(.spr-dialog[open]) {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-.spr-recording-preview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 10px;
-  margin: 0 0 9px;
-  padding: 8px 10px;
-  border: 1px solid #d8e4d5;
-  border-radius: 12px;
-  background: #fff;
-}
-
-.spr-recording-label {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--spr-forest);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.spr-recording-preview audio {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  max-width: 320px;
-  height: 36px;
-}
-
-.spr-recording-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-.spr-recording-actions .spr-text-button {
-  min-height: 36px;
-}
-
-.spr-recording-actions .spr-text-button:disabled {
-  opacity: .62;
-  cursor: default;
 }
 
 @media (max-width: 650px) {
@@ -893,12 +850,6 @@ body:has(.spr-dialog[open]) {
   }
 }
 
-@media (max-width: 480px) {
-  .spr-recording-preview {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-height: 550px) and (orientation: landscape) {
   .spr-dialog {
     --spr-dialog-height: calc(var(--spr-visible-height, var(--spr-viewport-height)) - 12px);
@@ -940,18 +891,13 @@ body:has(.spr-dialog[open]) {
   margin-bottom: 5px;
 }
 
-.spr-dialog-compact :is(.spr-voice-toggle, .spr-record-mode) {
+.spr-dialog-compact :is(.spr-voice-toggle, .spr-send-voice) {
   min-height: 34px;
   padding: 4px 8px;
 }
 
 .spr-dialog-compact .spr-footer {
   max-height: max(64px, min(calc(var(--spr-dialog-height) * 0.64), calc(var(--spr-dialog-height) - 124px)));
-}
-
-.spr-dialog-compact .spr-recording-preview {
-  margin-bottom: 5px;
-  padding-block: 5px;
 }
 
 .spr-dialog-compact .spr-composer-input textarea {
