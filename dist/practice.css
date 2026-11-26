@@ -927,3 +927,4 @@ body:has(.spr-dialog[open]) {
 .spr-ai-result summary { cursor: pointer; font-weight: 700; }
 .spr-ai-result dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 9px; margin: 8px 0; }
 .spr-ai-result dd { margin: 0; overflow-wrap: anywhere; }
+.spr-ai-issues { margin: 8px 0; padding-inline-start: 18px; }

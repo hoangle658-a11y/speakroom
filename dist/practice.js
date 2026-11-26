@@ -1,8 +1,14 @@
 import { voiceClips } from './voice-clips.js';
-import { gradeOpenAnswer, learningAIErrorHint, learningAIStatus } from './learning-ai.js';
+import { gradeOpenAnswer, learningAIErrorHint } from './learning-ai.js';
 import { monitorPracticeSilence, practiceSilenceMs } from './practice-silence.js';
 
 const listeningMessage = 'Đang nghe. Ngừng khoảng 5 giây để tự gửi hoặc bấm Gửi ngay.';
+const speakingIssueLabels = {
+  grammar: 'Ngữ pháp',
+  vocabulary: 'Từ vựng',
+  structure: 'Cấu trúc câu',
+  context: 'Ý và ngữ cảnh',
+};
 
 export const openPractice = (() => {
   const icons = {
@@ -137,7 +143,7 @@ export const openPractice = (() => {
               <div class="spr-feed" role="log" aria-label="Lượt trao đổi">
                 <p class="spr-mobile-intro">${escapeHtml(lesson.intro)}</p>
                 <p class="spr-start">Bôi đen hoặc nhấn giữ từ tiếng Anh, rồi chọn Dịch.</p>
-                <p class="spr-start spr-scoring-mode">Phản hồi theo ý chính của bài mẫu.</p>
+                <p class="spr-start">${voiceMode ? 'Sửa lỗi trong câu trả lời trước khi sang lượt tiếp theo.' : 'Phản hồi theo ý chính của bài mẫu.'}</p>
               </div>
             </div>
             <footer class="spr-footer"></footer>
@@ -153,10 +159,6 @@ export const openPractice = (() => {
     const turnCount = dialog.querySelector('.spr-turn-count');
     const close = dialog.querySelector('.spr-close');
     const controller = new AbortController();
-    const aiStatus = voiceMode ? learningAIStatus() : null;
-    aiStatus?.then(status => {
-      if (status.evaluation && !controller.signal.aborted) dialog.querySelector('.spr-scoring-mode').textContent = 'Có phản hồi AI khi kết nối sẵn sàng.';
-    });
     const audio = new Audio();
     const reactionAudio = new WeakMap();
     const clips = voiceClips[lesson.sourceLessonId || lesson.id];
@@ -705,24 +707,31 @@ export const openPractice = (() => {
             </div>
           </div>
         </div>
-        ${feedback.fallbackHint ? `<p class="spr-start">${escapeHtml(feedback.fallbackHint)} Lượt này dùng phản hồi của bài luyện.</p>` : ''}
-        ${grade ? `<details class="spr-ai-result" ${grade.severity === 'major' ? 'open' : ''}>
-          <summary>Phản hồi AI · ${grade.total}/100</summary>
+        ${feedback.fallbackHint ? `<p class="spr-start">${escapeHtml(feedback.fallbackHint)} Câu của bạn khớp với câu mẫu.</p>` : ''}
+        ${grade ? `<details class="spr-ai-result" ${grade.accepted ? '' : 'open'}>
+          <summary>${grade.accepted ? 'Phản hồi AI' : 'Sửa câu trước khi đi tiếp'} · ${grade.total}/100</summary>
           <p>Ý và ngữ cảnh ${grade.scores.context}/40 · Ngữ pháp ${grade.scores.grammar}/25 · Từ vựng ${grade.scores.vocabulary}/20 · Tự nhiên ${grade.scores.natural}/15</p>
           <dl><dt>Bạn nói</dt><dd lang="en">${escapeHtml(grade.original)}</dd>
             <dt>Câu đã sửa</dt><dd lang="en">${escapeHtml(grade.corrected)}</dd>
             <dt>Cách nói tự nhiên hơn</dt><dd lang="en">${escapeHtml(grade.natural)}</dd></dl>
+          ${grade.issues.length ? `<ul class="spr-ai-issues">${grade.issues.map(issue =>
+            `<li><strong>${speakingIssueLabels[issue.category]}</strong> · ${escapeHtml(issue.explanationVi)}</li>`).join('')}</ul>` : ''}
           <p>${escapeHtml(grade.explanationVi)}</p></details>` : ''}
         ${feedback.hint ? `<div class="spr-feedback" role="status">
           <div class="spr-feedback-icon">${icon('bulb', 16)}</div>
-          <div><strong>Thử bám sát ý của câu hỏi</strong><p>${escapeHtml(feedback.hint)}</p>
+          <div><strong>${grade ? 'Bạn thử nói lại hoặc sửa câu trong ô trả lời' : 'Thử bám sát ý của câu hỏi'}</strong><p>${escapeHtml(feedback.hint)}</p>
             <button type="button" data-action="sample" class="spr-text-button" aria-expanded="${!turnArticle.querySelector('.spr-sample').hidden}">${turnArticle.querySelector('.spr-sample').hidden ? 'Xem câu mẫu' : 'Ẩn câu mẫu'}</button>
           </div>
         </div>` : ''}`;
       turnArticle.append(response);
       scroll.scrollTop = scroll.scrollHeight;
       const listen = response.querySelector('[data-action="listen-reaction"]');
-      reactionAudio.set(listen, feedback.repeat ? [feedback.en, turn.prompt] : [feedback.en]);
+      const spokenReply = [feedback.en];
+      if (feedback.repeat) spokenReply.push(turn.prompt);
+      if (grade && !grade.accepted && !normalizeReply(feedback.en).includes(normalizeReply(grade.corrected))) {
+        spokenReply.push(grade.corrected);
+      }
+      reactionAudio.set(listen, spokenReply);
       return listen;
     }
 
@@ -747,17 +756,25 @@ export const openPractice = (() => {
         send.disabled = true;
         input.readOnly = true;
         updateMicAvailability();
-        setStatus('Đang chuẩn bị phản hồi…');
+        setStatus('Đang kiểm tra ngữ pháp, từ vựng và cấu trúc…');
         try {
-          if ((await aiStatus).evaluation) {
-            setStatus('Đang nhận phản hồi AI…');
-            const ai = await gradeOpenAnswer({ prompt: turn.prompt, answer: response, level: lesson.level,
-              scenario: lesson.intro, reference: turn.answer, signal: controller.signal });
-            feedback = { ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint };
-          }
+          const ai = await gradeOpenAnswer({ prompt: turn.prompt, answer: response, level: lesson.level,
+            scenario: lesson.intro, reference: turn.answer, gradingMode: 'guided_speaking', signal: controller.signal });
+          feedback = { ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint };
         } catch (error) {
           if (controller.signal.aborted) return;
-          feedback = { ...feedback, fallbackHint: learningAIErrorHint(error) };
+          const fallbackHint = learningAIErrorHint(error);
+          const knownAnswer = examples(turn).some(example => normalizeReply(example.en) === normalizeReply(response));
+          if (!knownAnswer) {
+            setStatus(`${fallbackHint} Câu này chưa được chấm. Bạn có thể gửi lại hoặc mở Gợi ý để xem câu mẫu.`);
+            return;
+          }
+          feedback = {
+            matched: true,
+            en: turn.react || 'Got it! Thanks for telling me.',
+            vi: turn.reactVi || 'Mình hiểu rồi! Cảm ơn bạn đã chia sẻ.',
+            fallbackHint,
+          };
         } finally {
           evaluating = false;
           send.disabled = false;
@@ -781,7 +798,7 @@ export const openPractice = (() => {
       attempts[currentIndex] += 1;
       if (!feedback.matched) {
         const retry = renderComposer(response);
-        if (voiceMode) speak(feedback.en, listen);
+        if (voiceMode) speak(reactionAudio.get(listen), listen);
         else retry.focus({ preventScroll: true });
         return;
       }
@@ -819,7 +836,7 @@ export const openPractice = (() => {
       summary.innerHTML = `
         <div class="spr-summary-icon">${icon('check', 30)}</div>
         <h3>Hoàn thành bài luyện!</h3>
-        <p>Đã hoàn thành ${turns.length}/${turns.length} lượt. Khớp ý ở lần đầu ${firstPass}/${turns.length} lượt (${rate}%).</p>
+        <p>Đã hoàn thành ${turns.length}/${turns.length} lượt. ${voiceMode ? 'Đạt ngay lần đầu' : 'Khớp ý ở lần đầu'} ${firstPass}/${turns.length} lượt (${rate}%).</p>
         ${score === null ? '' : `<p>Điểm AI trung bình của các lượt hoàn thành <strong>${score}/100</strong></p>`}
         <p>${firstPass === turns.length ? 'Bạn bắt đúng ý của tất cả câu hỏi ngay lần đầu.' : 'Bạn đã thử lại các câu khó cho đến khi hoàn thành.'}</p>
         ${retryTurns.length ? `<details class="spr-review"><summary>Cấu trúc cần ôn (${retryTurns.length})</summary><ul>${retryTurns.map(turn => `<li><strong lang="en">${escapeHtml(turn.answer)}</strong><span>${escapeHtml(turn.hint)}</span></li>`).join('')}</ul></details>` : ''}

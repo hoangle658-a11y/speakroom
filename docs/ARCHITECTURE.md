@@ -22,7 +22,7 @@ Speakroom là ứng dụng luyện tiếng Anh A1–C1. Giao diện chạy bằn
 ## Các cách luyện hội thoại
 
 - **Luyện chat** dùng dữ liệu soạn sẵn và đối chiếu câu trả lời ngay trong trình duyệt. Khu này chỉ xử lý nội dung bài luyện, gợi ý, chuyển nhánh và lưu tiến độ.
-- **Luyện nói** ưu tiên thu âm với `MediaRecorder` và chép lời bằng Whisper trong Web Worker. Bộ dò khoảng lặng ở `dist/practice-silence.js` tự gửi sau khoảng 5 giây khi phát hiện đã nói rồi ngừng. Nút **Gửi ngay** kết thúc lượt theo yêu cầu. Nếu môi trường thiếu hỗ trợ thu và chép lời cục bộ, ứng dụng có thể dùng SpeechRecognition của trình duyệt. Người học cũng có thể gõ vào ô trả lời. Khi Gemini sẵn sàng, phần chấm bài nhận văn bản đã chép hoặc nhập. Nếu chấm AI gặp lỗi, ứng dụng dùng phản hồi của bài luyện.
+- **Luyện nói** ưu tiên thu âm với `MediaRecorder` và chép lời bằng Whisper trong Web Worker. Bộ dò khoảng lặng ở `dist/practice-silence.js` tự gửi sau khoảng 5 giây khi phát hiện đã nói rồi ngừng. Nút **Gửi ngay** kết thúc lượt theo yêu cầu. Nếu môi trường thiếu hỗ trợ thu và chép lời cục bộ, ứng dụng có thể dùng SpeechRecognition của trình duyệt. Người học cũng có thể gõ vào ô trả lời. Gemini chấm văn bản ở chế độ `guided_speaking`. Khi còn lỗi, bài giữ nguyên lượt và hiển thị câu sửa cùng giải thích theo từng lỗi. Khi API gặp lỗi, chỉ câu trùng với một mẫu của lượt hiện tại mới được đi tiếp.
 - **Gia sư AI** xin một mã phiên ngắn hạn từ Worker rồi gửi âm thanh qua WebSocket trực tiếp đến Gemini Live. Bản chép lời chỉ còn trong giao diện khi phiên hoặc khu học đang mở. Khả năng bắt đầu phiên phụ thuộc quyền mic, hỗ trợ Web Audio, kết nối mạng và quyền dùng mô hình của dự án Gemini.
 
 ## API của Sites
@@ -32,7 +32,7 @@ Worker trong `server/gemini-learning.mjs` nhận danh tính từ cổng đăng n
 | Đường dẫn | Mục đích |
 | --- | --- |
 | `GET /api/speakroom-ai/status` | Trả trạng thái cấu hình chấm bài và Gia sư AI |
-| `POST /api/speakroom-ai/evaluate` | Gửi câu hỏi và câu trả lời dạng chữ lên Gemini, xác thực kết quả theo thang 100 điểm. Luyện nói và một số bài nghe nhanh dùng API này |
+| `POST /api/speakroom-ai/evaluate` | Gửi câu hỏi và câu trả lời dạng chữ lên Gemini. Luyện nói gửi `gradingMode: 'guided_speaking'` để nhận danh sách lỗi và yêu cầu sửa trước khi đi tiếp. Bài nghe nhanh dùng cách chấm thông thường |
 | `POST /api/speakroom-ai/live-token` | Cấp mã dùng một lần để trình duyệt mở Gemini Live. Worker giữ khóa API dài hạn |
 
 Biến môi trường `GEMINI_API_KEY` và `GEMINI_FREE_TIER_CONFIRMED` được quản lý ở môi trường chạy. Mã hiện tại chọn `gemini-4-hydrogen` cho chấm bài và `gemini-3.8-live` cho hội thoại. Trạng thái cấu hình chỉ cho biết Worker có biến môi trường cần thiết. Kiểm tra một lượt chấm hoặc một phiên thật để biết mô hình đang phản hồi.

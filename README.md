@@ -1,6 +1,6 @@
 # Speakroom
 
-Speakroom là ứng dụng học tiếng Anh A1–C1 bằng tiếng Việt. Bản sao này giữ nguyên ứng dụng đang chạy ở phiên bản 15, commit `86612687c260f15e8e04d40e929080c3d667fa29`. Giao diện, nội dung học và tài nguyên nằm trong `dist/`. Phần máy chủ nằm trong `server/`, còn `scripts/` chứa lệnh kiểm tra và đóng gói. Git theo dõi cả thư mục `dist/` để bản sao có đủ tệp khôi phục.
+Speakroom là ứng dụng học tiếng Anh A1–C1 bằng tiếng Việt. Kho GitHub này được tạo từ phiên bản Sites 15, commit `86612687c260f15e8e04d40e929080c3d667fa29`. Giao diện, nội dung học và tài nguyên nằm trong `dist/`. Phần máy chủ nằm trong `server/`, còn `scripts/` chứa lệnh kiểm tra và đóng gói. Git theo dõi cả thư mục `dist/` để bản sao có đủ tệp khôi phục.
 
 - [Kiến trúc, tính năng và nguồn tài nguyên](docs/ARCHITECTURE.md)
 - [Sao lưu và khôi phục tiến độ từ trình duyệt](docs/PROGRESS-BACKUP.md)
@@ -17,7 +17,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
 
 Trên Windows, có thể dùng `py -3` thay cho `python3`. Mở [http://127.0.0.1:8000](http://127.0.0.1:8000) trong trình duyệt. Dùng cùng địa chỉ và cổng giữa các lần chạy để mở lại tiến độ đã lưu. Xem thử bài chat, làm bài ngữ pháp, mở bài nghe có âm thanh và nộp một câu trả lời. Khi triển khai để dùng mic trên thiết bị khác, phục vụ qua HTTPS. Trình duyệt vẫn cần cấp quyền mic.
 
-Máy chủ Python phục vụ phần tĩnh. Luyện chat, giáo trình, ngữ pháp, thi, từ vựng, đọc, viết và phần phản hồi soạn sẵn của luyện nghe và nói chạy theo dữ liệu đi kèm. Gia sư Live và chấm bài bằng Gemini cần API phía máy chủ. Lần đầu bật chép lời Whisper cần mạng để tải thư viện và mô hình.
+Máy chủ Python phục vụ phần tĩnh. Luyện chat, giáo trình, ngữ pháp, thi, từ vựng, đọc, viết và phản hồi soạn sẵn của luyện nghe chạy theo dữ liệu đi kèm. Trong Luyện nói, máy chủ Gemini chấm lỗi trước khi chuyển lượt. Khi API không hoạt động, chỉ câu trùng với câu mẫu mới được đi tiếp. Gia sư Live cũng cần API phía máy chủ. Lần đầu bật chép lời Whisper cần mạng để tải thư viện và mô hình.
 
 ## Kiểm tra và tiếp tục phát triển
 

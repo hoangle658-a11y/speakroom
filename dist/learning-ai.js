@@ -81,6 +81,7 @@ export function learningAIStatus() {
 }
 
 const limits = { context: 40, grammar: 25, vocabulary: 20, natural: 15 };
+const speakingIssueCategories = new Set(['grammar', 'vocabulary', 'structure', 'context']);
 
 export async function gradeOpenAnswer({ signal, ...answer }) {
   const item = await requestJson(new URL('evaluate', base), {
@@ -93,8 +94,18 @@ export async function gradeOpenAnswer({ signal, ...answer }) {
     || !['original', 'corrected', 'natural', 'explanationVi', 'reaction'].every(key =>
       typeof item[key] === 'string' && item[key].length <= 2500)
     || !Object.entries(limits).every(([key, max]) => Number.isInteger(item.scores?.[key])
-      && item.scores[key] >= 0 && item.scores[key] <= max)) {
+      && item.scores[key] >= 0 && item.scores[key] <= max)
+    || (answer.gradingMode === 'guided_speaking' && !validSpeakingGrade(item, answer.answer))) {
     throw Object.assign(new Error('Evaluation response format'), { code: 'invalid_evaluation' });
   }
   return { ...item, total: Object.keys(limits).reduce((sum, key) => sum + item.scores[key], 0) };
+}
+
+function validSpeakingGrade({ accepted, severity, issues, original, corrected, reaction }, answer) {
+  return typeof answer === 'string' && original === answer.trim() && corrected.trim() !== '' && reaction.trim() !== ''
+    && accepted === (severity === 'none')
+    && Array.isArray(issues) && issues.length <= 6 && (issues.length === 0) === accepted
+    && issues.every(issue => speakingIssueCategories.has(issue?.category)
+      && typeof issue.explanationVi === 'string' && issue.explanationVi.trim().length > 0
+      && issue.explanationVi.length <= 320);
 }
