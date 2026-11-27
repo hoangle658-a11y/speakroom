@@ -190,8 +190,8 @@ export function renderLiveTutor(container, { openGuided } = {}) {
           <div data-live-lines class="live-lines" role="log" aria-label="Nội dung hội thoại" aria-live="polite"></div>
           <p data-live-empty class="live-empty">Lời nói của bạn và gia sư sẽ hiện tại đây.</p>
           <form data-live-form class="live-text" hidden>
-            <label for="live-message">Tin nhắn tiếng Anh</label>
-            <textarea id="live-message" data-live-text data-enter-submit enterkeyhint="send" rows="3" lang="en-US" placeholder="Gõ tin nhắn bằng tiếng Anh…"
+            <label for="live-message">Tin nhắn</label>
+            <textarea id="live-message" data-live-text data-enter-submit enterkeyhint="send" rows="3" lang="en-US" placeholder="Gõ tiếng Anh, hoặc nhập ý bằng tiếng Việt để được gợi ý…"
               maxlength="500" autocomplete="off" spellcheck="true"></textarea>
             <button type="submit">Gửi</button>
           </form>
@@ -220,8 +220,29 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   let session;
   let disposed = false;
   let available = false;
+  let expressionHelp;
   const availabilityRequest = new AbortController();
   const decoder = new TextDecoder();
+
+  function canSendText(current = session) {
+    return !disposed && current === session && current?.ready && !current.closing &&
+      current.socket?.readyState === window.WebSocket.OPEN;
+  }
+
+  function expressionContext() {
+    const history = [...lines.querySelectorAll('.live-line:not([hidden]):not([data-live-draft])')]
+      .filter(row => row.classList.contains('live-line-learner') || row.hasAttribute('data-live-final'))
+      .slice(-6).map(row => ({
+        role: row.classList.contains('live-line-tutor') ? 'assistant' : 'learner',
+        text: row.querySelector('p').textContent.trim().slice(0, 320),
+      })).filter(entry => entry.text);
+    return {
+      prompt: history.findLast(entry => entry.role === 'assistant')?.text || 'Continue this English conversation with the learner.',
+      scenario: scenario.value,
+      level: level.value,
+      history,
+    };
+  }
 
   function setStatus(message, state = '') {
     if (status.textContent !== message) status.textContent = message;
@@ -251,6 +272,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     const ending = session;
     session = undefined;
     if (ending) {
+      expressionHelp?.reset();
       for (const speech of ending.speechTurns) {
         if (!speech.line.textContent) speech.line.parentElement.remove();
       }
@@ -343,7 +365,12 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     });
   }
 
-  function addTutorTranscript(current, transcription) {
+  function finishTutorTranscript(current, complete) {
+    if (complete) current.tutorLine?.parentElement.setAttribute('data-live-final', '');
+    current.tutorLine = undefined;
+  }
+
+  function addTutorTranscript(current, transcription, interrupted) {
     if (!transcription) return;
     if (typeof transcription.text === 'string' && transcription.text) {
       current.tutorLine ||= newLine('tutor');
@@ -351,7 +378,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
         language: transcription.languageCode,
       });
     }
-    if (transcription.finished) current.tutorLine = undefined;
+    if (transcription.finished) finishTutorTranscript(current, !interrupted);
   }
 
   function receive(current, event) {
@@ -386,7 +413,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     if (content.interrupted) {
       stopPlayback(current);
     }
-    addTutorTranscript(current, content.outputTranscription);
+    addTutorTranscript(current, content.outputTranscription, content.interrupted);
     if (!content.interrupted) {
       try {
         for (const part of content.modelTurn?.parts || []) {
@@ -397,7 +424,9 @@ export function renderLiveTutor(container, { openGuided } = {}) {
         return;
       }
     }
-    if (content.generationComplete || content.interrupted || content.turnComplete) current.tutorLine = undefined;
+    if (content.generationComplete || content.interrupted || content.turnComplete) {
+      finishTutorTranscript(current, !content.interrupted);
+    }
     refreshControls();
   }
 
@@ -507,6 +536,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       return;
     }
     current.closing = true;
+    expressionHelp?.reset();
     current.stream.getTracks().forEach(track => track.stop());
     stopPlayback(current);
     if (!current.muted) sendMessage(current, { realtimeInput: { audioStreamEnd: true } });
@@ -523,13 +553,31 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     if (session.muted) sendMessage(session, { realtimeInput: { audioStreamEnd: true } });
     refreshControls();
   });
-  form.addEventListener('submit', event => {
+  // Keep the composer UI out of the AudioWorklet module scope.
+  const expressionHelpReady = import('./expression-help.js').then(({ mountExpressionHelp }) => {
+    if (!disposed) expressionHelp = mountExpressionHelp({
+      input, context: expressionContext, signal: availabilityRequest.signal, canUse: () => canSendText(),
+    });
+  }).catch(() => {});
+
+  form.addEventListener('submit', async event => {
     event.preventDefault();
-    const text = input.value.trim();
-    if (!session?.ready || session.closing || !text) return;
-    if (sendMessage(session, { realtimeInput: { text } })) {
-      showLine(newLine('learner'), text);
-      input.value = '';
+    const current = session;
+    const draft = input.value;
+    const text = draft.trim();
+    if (!canSendText(current) || current.sendingText || !text) return;
+    current.sendingText = true;
+    try {
+      await expressionHelpReady;
+      if (!canSendText(current) || input.value !== draft) return;
+      if (await expressionHelp?.intercept()) return;
+      if (!canSendText(current) || input.value !== draft) return;
+      if (sendMessage(current, { realtimeInput: { text } })) {
+        showLine(newLine('learner'), text);
+        input.value = '';
+      }
+    } finally {
+      current.sendingText = false;
     }
   });
 
@@ -549,8 +597,9 @@ export function renderLiveTutor(container, { openGuided } = {}) {
 
   return () => {
     disposed = true;
-    availabilityRequest.abort();
     window.removeEventListener('pagehide', handlePageHide);
     stop();
+    expressionHelp?.dispose();
+    availabilityRequest.abort();
   };
 }

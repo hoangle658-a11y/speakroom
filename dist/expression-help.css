@@ -1,0 +1,16 @@
+.exp-help { min-width: 0; margin-block: 6px 2px; color: #24483b; }
+.live-text .exp-help { grid-column: 1 / -1; }
+.exp-help button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 5px 10px; border: 1px solid #b9ccba; border-radius: 8px; background: #fff; color: #24483b; font: inherit; font-size: 12px; font-weight: 700; line-height: 1.35; cursor: pointer; }
+.exp-help button:hover { background: #e8f0e5; }
+.exp-help button:focus-visible { outline: 2px solid #547e50; outline-offset: 2px; }
+.exp-panel { margin-top: 7px; padding: 10px; border: 1px solid #d8e5d5; border-radius: 10px; background: #f4f8f1; overflow-wrap: anywhere; }
+.exp-panel[hidden], .exp-source[hidden], .exp-cards[hidden] { display: none; }
+.exp-source, .exp-register { color: #3d634c; font-size: 11px; font-weight: 750; }
+.exp-panel p { margin: 4px 0; }
+.exp-status, .exp-usage, .exp-vietnamese { font-size: 12px; line-height: 1.55; }
+.exp-cards { display: grid; gap: 6px; margin: 7px 0 0; padding: 0; list-style: none; }
+.exp-card { min-width: 0; padding: 8px 10px; background: #fff; border: 1px solid #dde8da; border-radius: 8px; }
+.exp-english { color: #183a30; font-size: 14px; font-weight: 750; line-height: 1.5; }
+.exp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.exp-actions .exp-choose { background: #224638; border-color: #224638; color: #fff; }
+.exp-actions .exp-choose:hover { background: #365c4b; }

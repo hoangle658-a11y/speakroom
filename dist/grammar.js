@@ -1,5 +1,7 @@
 import { grammarTopics } from './grammar-data.js';
 import { grammarReferences } from './grammar-application-bank.js';
+import { isAnswerEnter } from './answer-keys.js';
+import { mountExpressionHelp } from './expression-help.js';
 
 const levels = [
   { id: 'A1', description: 'Đặt câu đơn, hỏi thông tin và nói về thói quen hằng ngày.' },
@@ -191,7 +193,7 @@ function checkAnswers(form, topic) {
     if (correct) score += 1;
 
     const field = form.querySelector('[data-question="' + index + '"]');
-    for (const input of field.querySelectorAll('input, textarea')) {
+    for (const input of field.querySelectorAll('.grammar-option input, textarea[name^="gq-"]')) {
       if (input.type === 'radio') {
         input.disabled = true;
         input.closest('label').classList.toggle('is-correct', accepted.includes(normalizeAnswer(input.value)));
@@ -238,10 +240,38 @@ function showResult(form, topic, score) {
 
 export function renderGrammar(container, requestedLevel) {
   let topic;
+  let practice;
   const targetLevel = typeof requestedLevel === 'string' ? requestedLevel : requestedLevel?.cefr ?? requestedLevel?.level;
   if (levels.some(level => level.id === targetLevel)) activeLevel = targetLevel;
+
+  function closePractice() {
+    practice?.controller.abort();
+    practice = null;
+  }
+
+  function mountPractice() {
+    const form = container.querySelector('.grammar-form');
+    if (!form) return;
+    const current = { form, controller: new AbortController(), helpers: new Map(), busy: false };
+    const selected = topic;
+    practice = current;
+    for (const input of form.querySelectorAll('textarea[name^="gq-"]')) {
+      const index = Number(input.closest('[data-question]').dataset.question);
+      const helper = mountExpressionHelp({
+        input,
+        context: () => ({ prompt: selected.exercises[index].prompt, scenario: selected.title,
+          level: topicLevel(selected), graded: true }),
+        signal: current.controller.signal,
+        canUse: () => practice === current && !input.readOnly,
+      });
+      current.helpers.set(input, helper);
+    }
+  }
+
   function render() {
+    closePractice();
     container.innerHTML = topic ? topicMarkup(topic) : libraryMarkup();
+    if (topic) mountPractice();
   }
 
   function openTopic(id) {
@@ -278,26 +308,55 @@ export function renderGrammar(container, requestedLevel) {
     } else if (button.hasAttribute('data-grammar-retry')) {
       const replacement = document.createElement('div');
       replacement.innerHTML = topicMarkup(topic);
+      closePractice();
       button.closest('.grammar-form').replaceWith(replacement.querySelector('.grammar-form'));
+      mountPractice();
       container.querySelector('.grammar-form input, .grammar-form textarea')?.focus();
     }
   }
 
-  function onSubmit(event) {
-    if (!topic || !event.target.matches('.grammar-form')) return;
+  async function onSubmit(event) {
+    const current = practice;
+    if (!current || event.target !== current.form) return;
     event.preventDefault();
-    const form = event.target;
-    const score = checkAnswers(form, topic);
-    container.querySelector('.grammar-detail-meta').innerHTML =
-      topicLevel(topic) + '<span aria-hidden="true">•</span>' + countMarkup(topic);
-    showResult(form, topic, score);
+    if (current.busy) return;
+    const { form, helpers } = current;
+    const drafts = [...helpers.keys()].map(input => [input, input.value]);
+    current.busy = true;
+    try {
+      for (const [input, helper] of helpers) {
+        if (!helper.shouldReview()) continue;
+        if (await helper.intercept() || practice !== current || drafts.some(([field, draft]) => field.value !== draft)) return;
+      }
+      if (practice !== current) return;
+      const score = checkAnswers(form, topic);
+      container.querySelector('.grammar-detail-meta').innerHTML =
+        topicLevel(topic) + '<span aria-hidden="true">•</span>' + countMarkup(topic);
+      showResult(form, topic, score);
+      closePractice();
+    } finally {
+      current.busy = false;
+    }
+  }
+
+  async function onHelpEnter(event) {
+    const current = practice;
+    const helper = current?.helpers.get(event.target);
+    if (!helper || !isAnswerEnter(event) || !helper.needsHelp()) return;
+    event.preventDefault();
+    if (event.repeat || current.busy) return;
+    current.busy = true;
+    try { await helper.intercept(); } finally { current.busy = false; }
   }
 
   container.addEventListener('click', onClick);
   container.addEventListener('submit', onSubmit);
+  container.addEventListener('keydown', onHelpEnter);
   render();
   return () => {
+    closePractice();
     container.removeEventListener('click', onClick);
     container.removeEventListener('submit', onSubmit);
+    container.removeEventListener('keydown', onHelpEnter);
   };
 }

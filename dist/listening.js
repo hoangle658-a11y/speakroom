@@ -1,6 +1,7 @@
 import { listeningExpansion } from './listening-expansion.js';
 import { gradeOpenAnswer, learningAIStatus } from './learning-ai.js';
 import { renderListeningCourse } from './listening-course.js';
+import { mountExpressionHelp } from './expression-help.js';
 
 const categories = [
   { id: 'all', label: 'Tất cả' },
@@ -214,7 +215,7 @@ function quiz(item) {
     <form class="listen-quiz-form" novalidate>
       <label for="listen-quiz-answer">Câu trả lời của bạn</label>
       <textarea id="listen-quiz-answer" rows="3" maxlength="300" lang="en-US" spellcheck="true" autocorrect="off" autocapitalize="sentences" wrap="soft" aria-describedby="listen-quiz-question listen-quiz-tip" placeholder="Viết câu trả lời bằng tiếng Anh…" data-enter-submit enterkeyhint="send" required></textarea>
-      <p id="listen-quiz-tip" class="listen-quiz-tip">Đọc lại câu trả lời rồi nhấn Enter để gửi.</p>
+      <p id="listen-quiz-tip" class="listen-quiz-tip">Gõ tiếng Việt nếu bạn cần tìm cách diễn đạt. Đọc lại rồi nhấn Enter để gửi.</p>
       <details class="listen-answer-review">
         <summary>Đọc lại câu trả lời</summary>
         <p class="listen-answer-preview" lang="en-US" hidden></p>
@@ -275,6 +276,16 @@ function setupQuiz(modal, item) {
   const grade = form.querySelector('.listen-quiz-grade');
   const review = modal.querySelectorAll('[data-listen-review]');
   const controller = new AbortController();
+  const helper = mountExpressionHelp({
+    input: answer,
+    context: () => ({
+      prompt: item.question,
+      scenario: 'Bài nghe ngắn và câu hỏi nghe hiểu',
+      level: { 'Cơ bản': 'A1', 'Trung cấp': 'B1', 'Nâng cao': 'B2' }[item.level],
+      graded: true,
+    }),
+    signal: controller.signal,
+  });
   const status = learningAIStatus().catch(() => ({ evaluation: false }));
   let pending = false;
   function focusAnswer() {
@@ -284,12 +295,14 @@ function setupQuiz(modal, item) {
   modal.querySelector('.listen-go-answer').addEventListener('click', focusAnswer);
   edit.addEventListener('click', focusAnswer);
   status.then(({ evaluation }) => {
-    mode.textContent = evaluation ? 'AI chấm nội dung và cách diễn đạt.' : 'Kiểm tra theo từ khóa tiếng Anh hoặc tiếng Việt.';
+    if (!controller.signal.aborted) {
+      mode.textContent = evaluation ? 'AI chấm nội dung và cách diễn đạt.' : 'Kiểm tra ý chính của câu trả lời tiếng Anh.';
+    }
   });
   modal.addEventListener('close', () => controller.abort(), { once: true });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (pending) return;
+    if (pending || controller.signal.aborted) return;
     const response = answer.value.trim();
     const normalized = normalizeAnswer(response);
     if (!normalized) {
@@ -300,10 +313,14 @@ function setupQuiz(modal, item) {
     }
     pending = true;
     submit.disabled = true;
-    grade.hidden = true;
-    feedback.dataset.state = 'waiting';
-    feedback.textContent = 'Đang kiểm tra câu trả lời…';
+    let checking = false;
     try {
+      if (await helper.intercept()) return;
+      if (controller.signal.aborted || answer.value.trim() !== response) return;
+      checking = true;
+      grade.hidden = true;
+      feedback.dataset.state = 'waiting';
+      feedback.textContent = 'Đang kiểm tra câu trả lời…';
       const { evaluation } = await status;
       if (controller.signal.aborted || answer.value.trim() !== response) return;
       if (evaluation) {
@@ -335,7 +352,9 @@ function setupQuiz(modal, item) {
     } catch {
       if (controller.signal.aborted || answer.value.trim() !== response) return;
       feedback.dataset.state = 'hint';
-      feedback.textContent = 'Chưa nhận được điểm AI. Bạn có thể bấm Kiểm tra câu trả lời để thử lại.';
+      feedback.textContent = checking
+        ? 'Chưa nhận được điểm AI. Bạn có thể bấm Kiểm tra câu trả lời để thử lại.'
+        : 'Chưa mở được trợ giúp diễn đạt. Bạn thử gửi lại câu trả lời nhé.';
     } finally {
       pending = false;
       submit.disabled = false;

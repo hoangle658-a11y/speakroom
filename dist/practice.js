@@ -1,6 +1,7 @@
 import { voiceClips } from './voice-clips.js';
 import { gradeOpenAnswer, learningAIErrorHint } from './learning-ai.js';
 import { monitorPracticeSilence, practiceSilenceMs } from './practice-silence.js';
+import { mountExpressionHelp } from './expression-help.js';
 
 const listeningMessage = 'Đang nghe. Ngừng khoảng 5 giây để tự gửi hoặc bấm Gửi ngay.';
 const speakingIssueLabels = {
@@ -177,6 +178,8 @@ export const openPractice = (() => {
     let capture = null;
     let transcription = null;
     let playback = null;
+    let composerHelp = null;
+    let checkingExpression = false;
     let advancing = false;
     let evaluating = false;
     let advanceTimer;
@@ -206,7 +209,7 @@ export const openPractice = (() => {
 
     function setDraft(input, value) {
       input.value = value;
-      fitDraft(input);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
     }
 
     function syncViewport() {
@@ -218,7 +221,13 @@ export const openPractice = (() => {
       fitDraft();
     }
 
+    function clearComposerHelp() {
+      composerHelp?.controller.abort();
+      composerHelp = null;
+    }
+
     function renderComposer(value = '') {
+      clearComposerHelp();
       footer.innerHTML = `
         <form class="spr-composer">
           ${voiceMode ? `<div class="spr-voice-panel">
@@ -243,6 +252,29 @@ export const openPractice = (() => {
         </form>`;
       const input = footer.querySelector('textarea');
       setDraft(input, value);
+      const turn = turns[currentIndex];
+      const helpController = new AbortController();
+      const canUseHelp = () => !helpController.signal.aborted && dialog.open && input === footer.querySelector('textarea') &&
+        !capture && !transcription && !advancing && !evaluating && !finished;
+      composerHelp = {
+        controller: helpController,
+        helper: mountExpressionHelp({
+          input,
+          signal: helpController.signal,
+          canUse: canUseHelp,
+          context: () => ({
+            prompt: turn.prompt,
+            scenario: lesson.intro,
+            level: lesson.cefr ?? lesson.level,
+            history: [...feed.querySelectorAll('.spr-turn .spr-prompt, .spr-turn .spr-user-bubble')].slice(-6).map(node => ({
+              role: node.matches('.spr-user-bubble') ? 'learner' : 'assistant',
+              text: node.textContent,
+            })),
+            examples: examples(turn).map(item => ({ english: item.en, vietnamese: item.vi })),
+          }),
+          speak: (english, button) => { if (canUseHelp()) speak(english, button); },
+        }),
+      };
       if (voiceMode) {
         setStatus(readyMicStatus());
         updateMicAvailability();
@@ -323,7 +355,7 @@ export const openPractice = (() => {
     function updateMicAvailability() {
       const mic = footer.querySelector('.spr-voice-toggle');
       if (!mic) return;
-      const locked = Boolean(playback || evaluating || advancing || finished);
+      const locked = Boolean(playback || checkingExpression || evaluating || advancing || finished);
       mic.disabled = micBlocked || !canSpeak || locked;
       mic.setAttribute('aria-pressed', String(capture?.phase === 'active'));
       mic.querySelector('span').textContent = transcription ? 'Hủy chép lời'
@@ -331,7 +363,7 @@ export const openPractice = (() => {
         : capture ? 'Hủy lượt nói' : 'Bắt đầu nói';
       footer.querySelector('[data-action="send-voice"]').disabled = locked || !['active', 'ready'].includes(capture?.phase);
       footer.querySelector('textarea').readOnly = evaluating || Boolean(capture || transcription);
-      footer.querySelector('.spr-send').disabled = evaluating || Boolean(capture || transcription);
+      footer.querySelector('.spr-send').disabled = checkingExpression || evaluating || Boolean(capture || transcription);
     }
 
     function isCurrentVoice(active) {
@@ -565,7 +597,7 @@ export const openPractice = (() => {
         setStatus('Đã hủy chép lời. Bạn có thể bật mic lại.');
         return;
       }
-      if (micBlocked || !canSpeak || playback || advancing || evaluating || finished) return;
+      if (micBlocked || !canSpeak || playback || advancing || checkingExpression || evaluating || finished) return;
       const input = footer.querySelector('textarea');
       const active = { input, previousDraft: input.value, turn: currentIndex, phase: 'starting' };
       capture = active;
@@ -736,15 +768,32 @@ export const openPractice = (() => {
     }
 
     async function submitReply() {
-      if (capture || transcription || advancing || evaluating || finished) return;
+      if (capture || transcription || advancing || checkingExpression || evaluating || finished) return;
       const input = footer.querySelector('textarea');
-      if (!input) return;
-      const response = input.value.trim();
+      const help = composerHelp;
+      if (!input || !help) return;
+      const draft = input.value;
+      const response = draft.trim();
       if (!response) {
         setStatus('Nhập câu trả lời để tiếp tục.');
         input.focus({ preventScroll: true });
         return;
       }
+      const send = footer.querySelector('.spr-send');
+      checkingExpression = true;
+      send.disabled = true;
+      updateMicAvailability();
+      try {
+        if (await help.helper.intercept()) return;
+      } catch {
+        if (dialog.open && composerHelp === help) setStatus('Chưa mở được gợi ý diễn đạt. Bạn có thể gửi lại.');
+        return;
+      } finally {
+        checkingExpression = false;
+        send.disabled = false;
+        if (dialog.open && composerHelp === help) updateMicAvailability();
+      }
+      if (controller.signal.aborted || !dialog.open || composerHelp !== help || input.value !== draft) return;
       stopSpeaking();
       const turn = turns[currentIndex];
       const normalized = response.normalize('NFKC').replace(/[‘’]/g, "'");
@@ -752,7 +801,6 @@ export const openPractice = (() => {
       let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex], followup);
       if (voiceMode && !feedback.aside) {
         evaluating = true;
-        const send = footer.querySelector('.spr-send');
         send.disabled = true;
         input.readOnly = true;
         updateMicAvailability();
@@ -805,6 +853,7 @@ export const openPractice = (() => {
       records.push(reply);
       updateProgress();
       advancing = true;
+      clearComposerHelp();
       footer.innerHTML = `<p class="spr-transition" role="status">${currentIndex + 1 === turns.length ? 'Đang tổng kết bài luyện…' : 'Đang chuyển sang lượt tiếp theo…'}</p>`;
       if (voiceMode) speak(feedback.en, listen, advance);
       else advanceTimer = setTimeout(advance, 620);
@@ -938,6 +987,7 @@ export const openPractice = (() => {
     dialog.addEventListener('close', () => {
       clearTimeout(advanceTimer);
       controller.abort();
+      clearComposerHelp();
       stopMic();
       cancelTranscription();
       stopSpeaking();

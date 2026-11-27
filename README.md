@@ -36,12 +36,12 @@ Trình kiểm tra đối chiếu 30 tình huống hội thoại gốc, 120 bài 
 
 ### Worker và Gemini
 
-Nếu chỉ cần phần tĩnh, có thể dừng ở bước trên. Để phục hồi đầy đủ, phục vụ giao diện và cả ba tuyến `/api/speakroom-ai/*` trên cùng origin:
+Nếu chỉ cần phần tĩnh, có thể dừng ở bước trên. Trợ lý diễn đạt trong bản tĩnh chỉ hiện mẫu có sẵn khi phù hợp và báo khi cần Gemini. Để phục hồi đầy đủ, phục vụ giao diện và các tuyến `/api/speakroom-ai/*` trên cùng origin:
 
 1. Dùng runtime hỗ trợ ES module Worker và các API chuẩn `Request`, `Response`, `fetch`. Trên Cloudflare Workers, đặt `server/gemini-learning.mjs` làm hoặc nhập vào entrypoint và cấu hình Workers Static Assets trỏ tới `./dist` với binding tên `ASSETS`. Bảo đảm tuyến `/api/speakroom-ai/*` chạy qua Worker, và dùng cùng hostname cho giao diện lẫn API.
 2. Cung cấp xác thực cho API. Worker gốc dựa vào `oai-authenticated-user-id` do Sites cung cấp. Trên hosting riêng, dùng lớp xác thực phía máy chủ, chẳng hạn Cloudflare Access với kiểm tra chữ ký, issuer, audience và thời hạn JWT. Loại bỏ header danh tính đến từ trình duyệt, xác minh quyền của người dùng rồi mới chuyển danh tính xác thực bằng header nội bộ cho Worker. Chặn đường truy cập trực tiếp bỏ qua lớp xác thực. Giữ kiểm tra cùng origin, giới hạn yêu cầu và bổ sung hạn mức gọi API phù hợp.
 3. Đặt `GEMINI_API_KEY` trong kho bí mật của hosting. Chỉ đặt `GEMINI_FREE_TIER_CONFIRMED=true` sau khi xác nhận dự án Gemini phù hợp. Worker dùng `generateContent` để chấm và cấp mã phiên ngắn hạn cho trình duyệt kết nối Gemini Live. Kiểm tra hai model được cấu hình trong `server/gemini-learning.mjs` còn khả dụng với tài khoản Gemini. Nếu phải đổi model, thử cả phản hồi chấm và phiên Live trên bản sao trước khi đưa lên hosting riêng.
-4. Kiểm tra truy cập API không đăng nhập trả 401 và yêu cầu POST khác origin bị từ chối. Tiếp theo kiểm tra trạng thái khi đã đăng nhập, thử một lượt chấm bài và một phiên Live. Cấu hình CSP và kết nối mạng cho các dịch vụ cần dùng theo danh sách dưới đây.
+4. Kiểm tra truy cập API không đăng nhập trả 401 và yêu cầu POST khác origin bị từ chối. Tiếp theo kiểm tra trạng thái khi đã đăng nhập, thử một lượt chấm bài, một gợi ý diễn đạt và một phiên Live. Cấu hình CSP và kết nối mạng theo danh sách dưới đây.
 
 ChatGPT Sites quản lý công bố, quyền truy cập và bí mật cho bản gốc. `.openai/hosting.json` trong kho lưu cấu hình của bản gốc để đối chiếu. Khi phục hồi thành một dự án Sites riêng, dùng ID của dự án được tạo cho lần phục hồi trong cấu hình của bản đó. Lệnh chuẩn bị gói Worker cho Sites chỉ tạo tệp trên máy:
 

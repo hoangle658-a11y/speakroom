@@ -1,4 +1,6 @@
 import { escapeHtml, normalizeAnswer } from './grammar.js';
+import { isAnswerEnter } from './answer-keys.js';
+import { mountExpressionHelp } from './expression-help.js';
 import { vocabularyLessons } from './vocabulary-data.js';
 
 export { vocabularyLessons };
@@ -151,6 +153,7 @@ function lessonMarkup(lesson) {
         <label for="vocab-output">${escapeHtml(task.prompt)}</label>
         <textarea class="vocabulary-input" id="vocab-output" lang="en" rows="4" placeholder="Thử viết vài câu bằng tiếng Anh hoặc nói thành tiếng" data-enter-submit enterkeyhint="done" aria-describedby="vocab-output-keys" required></textarea>
         <p id="vocab-output-keys">Enter để xem bài mẫu · Shift+Enter để xuống dòng</p>
+        <div role="status" data-vocab-output-status></div>
       </form>
       <p class="vocabulary-check-title">Tự kiểm tra khi làm xong</p>
       <ul>${task.checklist.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
@@ -182,13 +185,61 @@ function checkExercises(form, lesson) {
   }
 }
 
+function hideExpectedWords(text, answers) {
+  const patterns = answers.map(answer => answer.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean);
+  if (!patterns.length) return text;
+  const expected = new RegExp(`(?<![\\p{L}\\p{N}])(?:${patterns.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+  return text.replace(expected, '…');
+}
+
 export function renderVocabulary(container, requestedLevel) {
   if (levels.some(([level]) => level === requestedLevel)) activeLevel = requestedLevel;
-  let currentLesson = null;
+  let active = null;
+  function closeLesson() {
+    active?.lifetime.abort();
+    active = null;
+  }
   function showLibrary(focus) {
+    closeLesson();
     container.innerHTML = `<div class="vocabulary-course">${libraryMarkup()}</div>`;
-    currentLesson = null;
     if (focus) container.querySelector(`[data-vocab-level="${activeLevel}"]`)?.focus();
+  }
+  function showLesson(lesson) {
+    closeLesson();
+    const lifetime = new AbortController();
+    const forms = new Map();
+    active = { lesson, lifetime, forms, pending: new Set() };
+    container.innerHTML = `<div class="vocabulary-course">${lessonMarkup(lesson)}</div>`;
+
+    function attach(input, context) {
+      const helper = mountExpressionHelp({ input, context, signal: lifetime.signal,
+        canUse: () => !lifetime.signal.aborted && container.contains(input) });
+      return { input, helper };
+    }
+
+    const exerciseForm = container.querySelector('[data-vocab-form]');
+    const fillHelpers = lesson.exercises.flatMap((exercise, index) => {
+      if (exercise.kind === 'choice') return [];
+      const input = exerciseForm.elements.namedItem(`vocab-q-${index}`);
+      return [attach(input, () => ({
+        prompt: hideExpectedWords(exercise.prompt, exercise.answers),
+        scenario: hideExpectedWords(lesson.scenarioEn, exercise.answers),
+        level: lesson.level,
+        graded: true,
+      }))];
+    });
+    forms.set(exerciseForm, fillHelpers);
+
+    const productionForm = container.querySelector('[data-vocab-production]');
+    forms.set(productionForm, [attach(productionForm.querySelector('textarea'), () => ({
+      prompt: lesson.task.prompt,
+      scenario: lesson.scenarioEn,
+      level: lesson.level,
+      examples: lesson.entries.slice(0, 3).map(entry => ({
+        english: entry.example, vietnamese: entry.exampleVi, usageVi: entry.use,
+      })),
+    }))]);
+    container.querySelector('h1')?.focus();
   }
   function onClick(event) {
     const button = event.target.closest('button');
@@ -200,28 +251,61 @@ export function renderVocabulary(container, requestedLevel) {
       showLibrary(true);
     } else if (button.dataset.vocabLesson) {
       const lesson = vocabularyLessons.find(item => item.id === button.dataset.vocabLesson);
-      if (!lesson) return;
-      currentLesson = lesson;
-      container.innerHTML = `<div class="vocabulary-course">${lessonMarkup(lesson)}</div>`;
-      container.querySelector('h1')?.focus();
+      if (lesson) showLesson(lesson);
+    }
+  }
+  async function submit(scope, form, helpers, helpOnly = false) {
+    if (scope.pending.has(form)) return;
+    scope.pending.add(form);
+    const drafts = helpers.map(({ input }) => input.value);
+    const graded = form.hasAttribute('data-vocab-form');
+    try {
+      try {
+        for (const { helper } of helpers) {
+          if (!helpOnly && !helper.shouldReview()) continue;
+          if (scope.lifetime.signal.aborted || await helper.intercept()) return;
+        }
+      } catch {
+        const status = form.querySelector('[role="status"]');
+        if (active === scope && status) status.textContent = 'Chưa mở được trợ giúp diễn đạt. Bạn thử lại nhé.';
+        return;
+      }
+      if (helpOnly || active !== scope || !container.contains(form) || helpers.some(({ input }, index) => input.value !== drafts[index])) return;
+      if (graded) {
+        checkExercises(form, scope.lesson);
+      } else if (drafts[0].trim()) {
+        const example = container.querySelector('.vocabulary-model');
+        example.open = true;
+        example.querySelector('summary').focus();
+      }
+    } finally {
+      scope.pending.delete(form);
     }
   }
   function onSubmit(event) {
-    if (!currentLesson || !event.target.matches('[data-vocab-form], [data-vocab-production]')) return;
+    const form = event.target;
+    const helpers = active?.forms.get(form);
+    if (!helpers) return;
     event.preventDefault();
-    if (event.target.hasAttribute('data-vocab-form')) {
-      checkExercises(event.target, currentLesson);
-    } else if (event.target.querySelector('textarea').value.trim()) {
-      const example = container.querySelector('.vocabulary-model');
-      example.open = true;
-      example.querySelector('summary').focus();
-    }
+    void submit(active, form, helpers);
+  }
+  function onHelpEnter(event) {
+    if (!isAnswerEnter(event)) return;
+    const input = event.target;
+    const form = input.form;
+    const field = active?.forms.get(form)?.find(candidate => candidate.input === input);
+    if (!field || !(form.hasAttribute('data-vocab-form') ? field.helper.shouldReview() : field.helper.needsHelp())) return;
+    event.preventDefault();
+    if (!event.repeat) void submit(active, form, [field], true);
   }
   showLibrary(false);
   container.addEventListener('click', onClick);
   container.addEventListener('submit', onSubmit);
+  container.addEventListener('keydown', onHelpEnter);
   return () => {
+    closeLesson();
     container.removeEventListener('click', onClick);
     container.removeEventListener('submit', onSubmit);
+    container.removeEventListener('keydown', onHelpEnter);
   };
 }

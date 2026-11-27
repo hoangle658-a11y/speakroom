@@ -16,6 +16,8 @@ const errorHints = new Map([
   ['provider_error', 'Gemini chưa xử lý được lượt này.'],
   ['invalid_provider_response', 'Gemini chưa trả kết quả hợp lệ.'],
   ['invalid_evaluation', 'Gemini chưa trả kết quả hợp lệ.'],
+  ['invalid_expression', 'Gemini chưa trả được gợi ý hoàn chỉnh.'],
+  ['invalid_expression_request', 'Yêu cầu diễn đạt chưa đúng định dạng.'],
   ['sign_in_required', 'Đăng nhập lại để dùng Gemini.'],
   ['origin_denied', 'Mở bài luyện trực tiếp trên Speakroom để dùng Gemini.'],
 ]);
@@ -78,6 +80,28 @@ export function learningAIStatus() {
     });
   }
   return pendingStatus;
+}
+
+const expressionRegisters = new Set(['casual', 'polite', 'formal', 'neutral']);
+
+export async function suggestExpression(request, signal) {
+  const result = await requestJson(new URL('express', base), {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  }, 20_000, signal);
+  if (validExpression(result, request.mode)) return result;
+  throw Object.assign(new Error('Expression response format'), { code: 'invalid_expression' });
+}
+
+function validExpression(result, mode) {
+  if (typeof result?.messageVi !== 'string' || result.messageVi.length > 400 || !Array.isArray(result.suggestions)) return false;
+  if (result.kind === 'answer') return mode === 'auto' && result.messageVi === '' && result.suggestions.length === 0;
+  if (result.kind === 'clarify') return Boolean(result.messageVi.trim()) && result.suggestions.length === 0;
+  return result.kind === 'suggestions' && Boolean(result.messageVi.trim()) && result.suggestions.length >= 2 && result.suggestions.length <= 3
+    && result.suggestions.every(item => expressionRegisters.has(item?.register)
+      && Object.entries({ english: 300, vietnamese: 350, usageVi: 300 }).every(([key, max]) =>
+        typeof item[key] === 'string' && item[key].trim() && item[key].length <= max));
 }
 
 const limits = { context: 40, grammar: 25, vocabulary: 20, natural: 15 };

@@ -7,6 +7,7 @@ import { extraListeningUnits } from './listening-course-extra.js';
 import { advancedListeningUnits } from './listening-course-advanced.js';
 import { starterListeningUnits } from './listening-course-starters.js';
 import { listeningCourseMedia } from './listening-course-media.js';
+import { mountExpressionHelp } from './expression-help.js';
 
 const levels = ['A1', 'A2', 'B1', 'B2', 'C1'];
 const kinds = {
@@ -123,9 +124,9 @@ function openCourseLesson(unit, fitViewport) {
         <label>Tốc độ <select aria-label="Tốc độ phát"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option></select></label>
       </div>
       <p class="listen-error" role="status" hidden></p>
-      <form class="listen-course-questions" aria-labelledby="listen-course-questions-title">
+      <form class="listen-course-questions" aria-labelledby="listen-course-questions-title" novalidate>
         <h3 id="listen-course-questions-title" tabindex="-1">${unit.questions.length} câu nghe hiểu</h3>
-        <p>Trả lời bằng tiếng Anh. Khi làm xong, nhấn Enter để nộp bài và xem đáp án, bản dịch, từ vựng.</p>
+        <p>Bạn có thể gõ tiếng Việt để tìm cách diễn đạt. Nộp bài để xem đáp án, bản dịch và từ vựng.</p>
         ${unit.questions.map(questionMarkup).join('')}
         <button type="submit" class="listen-quiz-submit">Nộp bài nghe</button>
         <button type="button" class="listen-course-button" data-course-reset hidden>Làm lại</button>
@@ -144,8 +145,11 @@ function openCourseLesson(unit, fitViewport) {
   const submission = form.querySelector('[type="submit"]');
   const fields = [...form.querySelectorAll('fieldset')];
   const error = modal.querySelector('.listen-error');
+  const controller = new AbortController();
+  const helpers = [];
   let stopAt = null;
   let finished = false;
+  let pending = false;
   function playbackError() {
     error.hidden = false;
     error.textContent = 'Chưa phát được bài nghe. Bạn có thể tải lại bài và thử lại.';
@@ -171,24 +175,60 @@ function openCourseLesson(unit, fitViewport) {
   });
   modal.addEventListener('click', (event) => { if (event.target === modal) modal.close(); });
   modal.addEventListener('close', () => {
+    controller.abort();
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
     modal.remove();
   }, { once: true });
-  for (const field of fields) {
+  for (const [index, field] of fields.entries()) {
     const editor = field.querySelector('textarea');
-    const draft = field.querySelector('.listen-course-draft p');
-    editor?.addEventListener('input', () => { draft.textContent = editor.value; });
+    if (editor) {
+      const draft = field.querySelector('.listen-course-draft p');
+      editor.addEventListener('input', () => { draft.textContent = editor.value; });
+      const question = unit.questions[index];
+      const helper = mountExpressionHelp({
+        input: editor,
+        context: () => ({
+          prompt: question.prompt,
+          scenario: `Luyện nghe ${unit.level} · ${kinds[question.kind]}`,
+          level: unit.level,
+          graded: true,
+        }),
+        canUse: () => !finished,
+        signal: controller.signal,
+      });
+      helpers.push({ index, helper });
+    }
     const listen = field.querySelector('[data-course-cue]');
     listen?.addEventListener('click', () => play(...media.cues[Number(listen.dataset.courseCue)]));
   }
 
-  form.addEventListener('submit', (event) => {
+  function currentAnswers() {
+    const formData = new FormData(form);
+    return unit.questions.map((_, index) => String(formData.get(`listen-course-q-${index}`) ?? ''));
+  }
+
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (finished) return;
-    const answers = new FormData(form);
-    const missing = unit.questions.findIndex((_, index) => !String(answers.get(`listen-course-q-${index}`) ?? '').trim());
+    if (finished || pending || controller.signal.aborted) return;
+    const answers = currentAnswers();
+    const stale = () => controller.signal.aborted || currentAnswers().some((value, index) => value !== answers[index]);
+    pending = true;
+    submission.disabled = true;
+    try {
+      for (const { index, helper } of helpers) {
+        if (!answers[index].trim() || !helper.shouldReview()) continue;
+        if (await helper.intercept() || stale()) return;
+      }
+    } catch {
+      if (!stale()) result.textContent = 'Chưa mở được trợ giúp diễn đạt. Bạn thử nộp lại nhé.';
+      return;
+    } finally {
+      pending = false;
+      submission.disabled = false;
+    }
+    const missing = answers.findIndex((answer) => !answer.trim());
     if (missing >= 0) {
       result.textContent = `Hãy trả lời câu ${missing + 1} trước khi nộp.`;
       fields[missing].querySelector('input, textarea').focus();
@@ -197,7 +237,7 @@ function openCourseLesson(unit, fitViewport) {
     finished = true;
     let score = 0;
     unit.questions.forEach((question, index) => {
-      const response = String(answers.get(`listen-course-q-${index}`) ?? '');
+      const response = answers[index];
       const correct = accepts(question, unit, response);
       score += Number(correct);
       const correction = fields[index].querySelector('.listen-course-correction');
@@ -218,11 +258,11 @@ function openCourseLesson(unit, fitViewport) {
     submission.hidden = true;
   });
   reset.addEventListener('click', () => {
+    finished = false;
     form.reset();
     for (const field of fields) {
       for (const control of field.querySelectorAll('input, textarea')) control.disabled = false;
-      const preview = field.querySelector('.listen-course-draft p');
-      if (preview) preview.textContent = '';
+      field.querySelector('textarea')?.dispatchEvent(new Event('input', { bubbles: true }));
       const correction = field.querySelector('.listen-course-correction');
       correction.hidden = true;
       correction.textContent = '';
@@ -232,7 +272,6 @@ function openCourseLesson(unit, fitViewport) {
     result.textContent = '';
     reset.hidden = true;
     submission.hidden = false;
-    finished = false;
     form.querySelector('h3').focus();
   });
   modal.showModal();

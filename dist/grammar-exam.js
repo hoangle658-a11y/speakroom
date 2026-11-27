@@ -17,6 +17,7 @@ import { grammarPassageBank } from './grammar-passage-bank.js';
 import { grammarSourceBank } from './grammar-source-bank.js';
 import { escapeHtml, normalizeAnswer } from './grammar.js';
 import { isAnswerEnter } from './answer-keys.js';
+import { isExpressionHelpRequest, mountExpressionHelp } from './expression-help.js';
 
 const levels = new Map([
   ['mixed', 'Trộn cấp độ'], ['A1', 'A1 · Nhập môn'], ['A2', 'A2 · Cơ bản'],
@@ -88,6 +89,7 @@ const maxResults = 8;
 let { run, review, selectedLevel, selectedCount } = loadSession();
 let deadlineTimer;
 let notify;
+let collectAnswers;
 
 function loadSession() {
   const defaults = { run: null, review: null, selectedLevel: 'mixed', selectedCount: counts[0] };
@@ -198,10 +200,12 @@ function finish() {
   if (!run) return;
   window.clearTimeout(deadlineTimer);
   const timedOut = secondsLeft() === 0;
+  collectAnswers?.(timedOut);
   const finishedAt = Math.min(Date.now(), run.endsAt);
   const items = run.ids.map(id => {
-    const { prompt, topic, explanation, answers, context, optionNotes, source } = bank.get(id);
-    const reply = (run.answers[id] || '').trim();
+    const { prompt, topic, explanation, answers, context, optionNotes, source, kind } = bank.get(id);
+    const draft = (run.answers[id] || '').trim();
+    const reply = kind === 'text' && isExpressionHelpRequest(draft) ? '' : draft;
     const normalized = normalizeAnswer(reply);
     const status = !reply ? 'blank'
       : answers.some(answer => normalizeAnswer(answer) === normalized) ? 'correct' : 'incorrect';
@@ -373,7 +377,7 @@ function homeMarkup() {
 
 function questionMarkup(id, index) {
   const question = bank.get(id);
-  const answer = run.answers[id] || '';
+  const answer = run.helpDrafts?.[id] || run.answers[id] || '';
   const number = index + 1;
   const promptId = 'exam-prompt-' + number;
   const formats = { conjugate: 'Chia động từ', edit: 'Sửa lỗi', fill: 'Điền từ', reorder: 'Sắp xếp câu', rewrite: 'Viết lại câu', passage: 'Hoàn thành đoạn', context: 'Dùng trong ngữ cảnh' };
@@ -476,6 +480,7 @@ function resultMarkup(result) {
 
 export function renderGrammarExam(container, requestedLevel) {
   let tick;
+  let helpScope;
   const targetLevel = typeof requestedLevel === 'string' ? requestedLevel : requestedLevel?.cefr ?? requestedLevel?.level;
   if (!run && levels.has(targetLevel)) {
     selectedLevel = targetLevel;
@@ -483,6 +488,42 @@ export function renderGrammarExam(container, requestedLevel) {
     saveSession();
   }
   const nativeTextSizing = window.CSS?.supports('field-sizing', 'content');
+
+  function closeHelp() {
+    helpScope?.controller.abort();
+    helpScope = null;
+  }
+
+  function mountHelp() {
+    const current = { run, controller: new AbortController(), helpers: new Map(), checking: new Set() };
+    helpScope = current;
+    for (const input of container.querySelectorAll('textarea[data-exam-answer]')) {
+      const question = bank.get(input.dataset.examAnswer);
+      current.helpers.set(input, mountExpressionHelp({
+        input,
+        context: () => ({ prompt: question.prompt, scenario: question.context || question.topic, level: question.cefr, graded: true }),
+        signal: current.controller.signal,
+        canUse: () => helpScope === current && run === current.run && secondsLeft() > 0,
+      }));
+    }
+  }
+
+  function isHelpDraft(field) {
+    return run?.helpDrafts?.[field.dataset.examAnswer] === field.value
+      || (helpScope?.helpers.get(field)?.needsHelp() ?? isExpressionHelpRequest(field.value));
+  }
+
+  function collectDrafts(timedOut) {
+    if (helpScope?.run !== run) return;
+    for (const field of helpScope.helpers.keys()) {
+      const id = field.dataset.examAnswer;
+      if (!timedOut || run.answers[id] === field.value) run.answers[id] = isHelpDraft(field) ? '' : field.value;
+    }
+    if (timedOut) return;
+    for (const field of container.querySelectorAll('input[data-exam-answer]:checked')) {
+      run.answers[field.dataset.examAnswer] = field.value;
+    }
+  }
 
   function sizeTextAnswer(field) {
     if (nativeTextSizing || !field.matches('textarea.exam-text')) return;
@@ -537,8 +578,10 @@ export function renderGrammarExam(container, requestedLevel) {
 
   function render(focus = false) {
     window.clearInterval(tick);
+    closeHelp();
     container.innerHTML = run ? runMarkup() : review ? resultMarkup(review) : homeMarkup();
     if (run) {
+      mountHelp();
       if (!nativeTextSizing) sizeTextAnswers();
       tick = window.setInterval(updateClock, 250);
     }
@@ -597,15 +640,19 @@ export function renderGrammarExam(container, requestedLevel) {
     applyReviewFilters(status, event.target.value);
   }
 
-  function onAnswer(event) {
-    const id = event.target.dataset.examAnswer;
+  function onAnswer(event, helpHandled = false) {
+    const field = event.target;
+    const id = field.dataset.examAnswer;
     if (!run || !id || !run.ids.includes(id)) return;
     if (secondsLeft() === 0) {
       finish();
       return;
     }
-    sizeTextAnswer(event.target);
-    run.answers[id] = event.target.value;
+    sizeTextAnswer(field);
+    const asking = field.matches('textarea') && (helpHandled || isHelpDraft(field));
+    if (asking) (run.helpDrafts ??= {})[id] = field.value;
+    else if (run.helpDrafts) delete run.helpDrafts[id];
+    run.answers[id] = asking ? '' : field.value;
     saveSession();
     const count = answeredCount();
     container.querySelector('[data-exam-count]').textContent = count + '/' + run.ids.length;
@@ -617,13 +664,36 @@ export function renderGrammarExam(container, requestedLevel) {
     link.setAttribute('aria-label', 'Câu ' + number + (answered ? ', đã trả lời' : ', chưa trả lời'));
   }
 
-  function onSubmit(event) {
+  async function onSubmit(event) {
     if (event.target.id !== 'exam-form') return;
     event.preventDefault();
-    finish();
+    const current = helpScope;
+    if (!current) return;
+    if (secondsLeft() === 0) {
+      finish();
+      return;
+    }
+    if (current.submitting || current.checking.size) return;
+    const drafts = [...current.helpers].map(([field, helper]) => ({ field, helper, value: field.value }));
+    current.submitting = true;
+    try {
+      for (const { field, helper } of drafts) {
+        if (!isHelpDraft(field) && !helper.shouldReview()) continue;
+        const handled = await helper.intercept();
+        if (helpScope !== current || run !== current.run || drafts.some(item => item.field.value !== item.value)) return;
+        if (handled || isHelpDraft(field)) {
+          onAnswer({ target: field }, true);
+          field.focus();
+          return;
+        }
+      }
+      finish();
+    } finally {
+      current.submitting = false;
+    }
   }
 
-  function onAnswerKey(event) {
+  async function onAnswerKey(event) {
     if (!run || !isAnswerEnter(event)) return;
     const field = event.target;
     if (event.repeat && field.matches('[type="submit"]')) {
@@ -632,10 +702,32 @@ export function renderGrammarExam(container, requestedLevel) {
     }
     if (!field.matches('textarea[data-exam-answer]')) return;
     event.preventDefault();
-    if (event.repeat) return;
+    const current = helpScope;
+    if (event.repeat || !current || current.checking.has(field)) return;
+    if (secondsLeft() === 0) {
+      finish();
+      return;
+    }
+    const draft = field.value;
+    const requestingHelp = isHelpDraft(field);
+    const focusedAtStart = document.activeElement;
+    const helper = current.helpers.get(field);
+    if (requestingHelp || helper.shouldReview()) {
+      current.checking.add(field);
+      try {
+        const handled = await helper.intercept();
+        if (helpScope !== current || run !== current.run || field.value !== draft) return;
+        if (handled || requestingHelp) {
+          onAnswer(event, true);
+          return;
+        }
+      } finally {
+        current.checking.delete(field);
+      }
+    }
+    onAnswer(event);
     const next = field.closest('.exam-question').nextElementSibling;
-    if (run.answers[field.dataset.examAnswer] !== field.value) onAnswer(event);
-    if (run) (next?.querySelector('[data-exam-answer]:checked') ??
+    if (run && document.activeElement === focusedAtStart) (next?.querySelector('[data-exam-answer]:checked') ??
       next?.querySelector('[data-exam-answer], button[type="submit"]'))?.focus();
   }
 
@@ -658,6 +750,7 @@ export function renderGrammarExam(container, requestedLevel) {
   scheduleDeadline();
   render();
   notify = () => render(true);
+  collectAnswers = collectDrafts;
   container.addEventListener('click', onClick);
   container.addEventListener('input', onAnswer);
   container.addEventListener('change', onReviewTopicChange);
@@ -668,7 +761,9 @@ export function renderGrammarExam(container, requestedLevel) {
   if (!nativeTextSizing) window.addEventListener('resize', sizeTextAnswers);
   return () => {
     window.clearInterval(tick);
+    closeHelp();
     notify = null;
+    collectAnswers = null;
     container.removeEventListener('click', onClick);
     container.removeEventListener('input', onAnswer);
     container.removeEventListener('change', onReviewTopicChange);

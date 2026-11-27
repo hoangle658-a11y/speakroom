@@ -1,6 +1,7 @@
 import { escapeHtml as html } from './grammar.js';
 import { courseMethods, courseSources } from './course-sources.js';
 import { literacyUnits } from './literacy-course-data.js';
+import { mountExpressionHelp } from './expression-help.js';
 
 export const cefrLevels = ['A1', 'A2', 'B1', 'B2', 'C1'];
 
@@ -174,11 +175,18 @@ export function renderLiteracy(container, skill, requestedLevel) {
   let result;
   let writingReviewed = false;
   let draft = '';
+  let writingHelp;
   const isReading = skill === 'read';
   const record = readRecord();
   const title = isReading ? 'Luyện đọc' : 'Luyện viết';
 
+  function closeWritingHelp() {
+    writingHelp?.controller.abort();
+    writingHelp = null;
+  }
+
   function renderList(focusLevel = false) {
+    closeWritingHelp();
     active = undefined;
     const filtered = literacyUnits.filter(unit => unit.level === level);
     container.innerHTML = '<section class="welcome"><p><a class="course-back" href="#course?level=' + level + '">Về giáo trình</a></p>' +
@@ -229,6 +237,7 @@ export function renderLiteracy(container, skill, requestedLevel) {
   }
 
   function renderUnit(focus = true) {
+    closeWritingHelp();
     const unit = active;
     container.innerHTML = '<section class="welcome"><p><button type="button" class="course-back" data-literacy-list>Về danh sách ' + title.toLowerCase() + '</button></p>' +
       '<h1 tabindex="-1" data-literacy-heading>' + html(unit.title) + '</h1><p>' + unit.level + ' · ' + html(unit.genre) + '</p></section>' +
@@ -238,6 +247,17 @@ export function renderLiteracy(container, skill, requestedLevel) {
       (unit.credit ? '<p class="course-source-usage">' + html(unit.credit) + '</p>' : '') +
       '<details class="course-unit-sources"><summary>Nguồn tham khảo</summary><ul>' + sourceLinks(unit.sources) + '</ul></details></section>' +
       (isReading ? readingExercise(unit) : writingExercise(unit)) + '</div>';
+    if (!isReading) {
+      const input = container.querySelector('#literacy-draft');
+      const current = { input, controller: new AbortController(), busy: false };
+      writingHelp = current;
+      current.helper = mountExpressionHelp({
+        input,
+        context: () => ({ prompt: unit.task, scenario: unit.text.join('\n\n'), level: unit.level }),
+        signal: current.controller.signal,
+        canUse: () => writingHelp === current && active === unit,
+      });
+    }
     if (focus) container.querySelector('[data-literacy-heading]').focus();
   }
 
@@ -265,7 +285,7 @@ export function renderLiteracy(container, skill, requestedLevel) {
       window.location.hash = nextURL;
     }
   };
-  container.onsubmit = event => {
+  container.onsubmit = async event => {
     const form = event.target;
     if (!active || !form.matches('[data-reading], [data-writing]')) return;
     event.preventDefault();
@@ -281,16 +301,33 @@ export function renderLiteracy(container, skill, requestedLevel) {
       scoreNote.focus();
       return;
     }
-    draft = String(formData.get('draft') || '').trim();
-    if (!draft) return;
-    writingReviewed = true;
-    recordAttempt(record, active.id, { draft, reviewed: true });
-    renderUnit(false);
-    container.querySelector('[data-review]').focus();
+    const current = writingHelp;
+    if (!current || current.busy) return;
+    const text = current.input.value;
+    if (!text.trim()) return;
+    const requestingHelp = current.helper.needsHelp();
+    current.busy = true;
+    try {
+      if (requestingHelp || current.helper.shouldReview()) {
+        if (await current.helper.intercept() || requestingHelp || writingHelp !== current || current.input.value !== text) return;
+      }
+      draft = text.trim();
+      writingReviewed = true;
+      recordAttempt(record, active.id, { draft, reviewed: true });
+      renderUnit(false);
+      container.querySelector('[data-review]').focus();
+    } finally {
+      current.busy = false;
+    }
   };
   container.oninput = event => {
-    if (!active || event.target.name !== 'draft') return;
-    draft = event.target.value;
+    if (!active || event.target !== writingHelp?.input) return;
+    const text = event.target.value;
+    if (writingHelp.helper.needsHelp()) {
+      container.querySelector('[data-draft-status]').textContent = 'Đang soạn yêu cầu trợ giúp.';
+      return;
+    }
+    draft = text;
     const saved = recordAttempt(record, active.id, { draft });
     container.querySelector('[data-draft-status]').textContent = saved ?
       'Đã lưu bản nháp trên trình duyệt này.' : 'Trình duyệt chưa lưu được bản nháp.';
@@ -302,6 +339,7 @@ export function renderLiteracy(container, skill, requestedLevel) {
   }
 
   return () => {
+    closeWritingHelp();
     container.onsubmit = null;
     container.oninput = null;
   };
