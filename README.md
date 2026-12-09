@@ -17,7 +17,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
 
 Trên Windows, có thể dùng `py -3` thay cho `python3`. Mở [http://127.0.0.1:8000](http://127.0.0.1:8000) trong trình duyệt. Dùng cùng địa chỉ và cổng giữa các lần chạy để mở lại tiến độ đã lưu. Xem thử bài chat, làm bài ngữ pháp, mở bài nghe có âm thanh và nộp một câu trả lời. Khi triển khai để dùng mic trên thiết bị khác, phục vụ qua HTTPS. Trình duyệt vẫn cần cấp quyền mic.
 
-Máy chủ Python phục vụ phần tĩnh. Luyện chat, giáo trình, ngữ pháp, thi, từ vựng, đọc, viết và phản hồi soạn sẵn của luyện nghe chạy theo dữ liệu đi kèm. Trong Luyện nói, máy chủ Gemini chấm lỗi trước khi chuyển lượt. Khi API không hoạt động, chỉ câu trùng với câu mẫu mới được đi tiếp. Gia sư Live cũng cần API phía máy chủ. Lần đầu bật chép lời Whisper cần mạng để tải thư viện và mô hình.
+Máy chủ Python phục vụ phần tĩnh. Luyện chat, giáo trình, ngữ pháp, thi, từ vựng, đọc, viết và phản hồi soạn sẵn của luyện nghe chạy theo dữ liệu đi kèm. Trong Luyện chat và Luyện nói theo kịch bản, Gemini phải chấp nhận câu đúng ngữ pháp và ngữ cảnh trước khi chuyển lượt. Khi API không hoạt động, bài giữ nguyên câu hiện tại, kể cả khi khớp mẫu. Gia sư hỗ trợ chat chữ độc lập với mic nhưng cả chat và Live cần backend Gemini. Lần đầu bật chép lời Whisper cần mạng để tải thư viện và mô hình.
 
 ## Kiểm tra và tiếp tục phát triển
 
@@ -60,3 +60,9 @@ node scripts/build-sites-worker.mjs /duong-dan-tuyet-doi/thu-muc-trong
 | Tiến độ | Khôi phục từ trình duyệt cũ theo [hướng dẫn lưu dữ liệu học](docs/PROGRESS-BACKUP.md). |
 
 Repository Private quản lý quyền xem và phát triển bản sao. Khi chuyển sang tài khoản Codex khác, cấp quyền repository cho tài khoản GitHub của người cần truy cập.
+
+## Triển khai bản sửa AI
+
+Dùng `wrangler.jsonc` tại gốc repo để triển khai Worker và static assets cùng nhau. Thiết lập bí mật `GEMINI_API_KEY` trong Cloudflare Workers, không đưa khóa vào repository. Sau khi xác minh hạn mức, khai báo `GEMINI_FREE_TIER_CONFIRMED=true`. Bật `SPEAKROOM_AUTH_MODE=access` với `SPEAKROOM_ACCESS_TEAM_DOMAIN=https://YOURTEAM.cloudflareaccess.com` và `SPEAKROOM_ACCESS_AUD` của ứng dụng Cloudflare Access; bảo vệ route `/api/speakroom-ai/*` qua Cloudflare Access. Không dùng `SPEAKROOM_AUTH_MODE=sites` trên Worker công khai vì danh tính qua header có thể bị giả mạo.
+
+Chạy `node --test tests/*.test.mjs` và `node scripts/check-learning-content.mjs`. Ngoài kiểm thử tự động, cần kiểm tra thực tế một câu sai ngữ pháp không chuyển lượt, chat bằng chữ trả lời được, giọng nói nghe/nói hai chiều, token Live thật và trạng thái 429/503. Không merge vào `main` trước khi các kiểm tra thực tế này đạt. GitHub không chứa và không xác minh được bí mật Cloudflare/Gemini.
