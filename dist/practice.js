@@ -799,7 +799,10 @@ export const openPractice = (() => {
       const normalized = response.normalize('NFKC').replace(/[‘’]/g, "'");
       const followup = !voiceMode && turn.followups?.find(({ when }) => when.test(normalized));
       let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex], followup);
-      if (voiceMode && !feedback.aside) {
+      // Every scored reply, including typed chat and scripted speaking, must
+      // pass the strict AI grammar/context check. Regex matches are never proof
+      // that the English is correct, and an AI outage must not advance the lesson.
+      if (!feedback.aside) {
         evaluating = true;
         send.disabled = true;
         input.readOnly = true;
@@ -808,21 +811,14 @@ export const openPractice = (() => {
         try {
           const ai = await gradeOpenAnswer({ prompt: turn.prompt, answer: response, level: lesson.level,
             scenario: lesson.intro, reference: turn.answer, gradingMode: 'guided_speaking', signal: controller.signal });
-          feedback = { ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint };
+          feedback = {
+            ai, matched: ai.accepted, en: ai.reaction,
+            vi: ai.explanationVi, hint: ai.accepted ? '' : turn.hint,
+          };
         } catch (error) {
           if (controller.signal.aborted) return;
-          const fallbackHint = learningAIErrorHint(error);
-          const knownAnswer = examples(turn).some(example => normalizeReply(example.en) === normalizeReply(response));
-          if (!knownAnswer) {
-            setStatus(`${fallbackHint} Câu này chưa được chấm. Bạn có thể gửi lại hoặc mở Gợi ý để xem câu mẫu.`);
-            return;
-          }
-          feedback = {
-            matched: true,
-            en: turn.react || 'Got it! Thanks for telling me.',
-            vi: turn.reactVi || 'Mình hiểu rồi! Cảm ơn bạn đã chia sẻ.',
-            fallbackHint,
-          };
+          setStatus(`${learningAIErrorHint(error)} Chưa xác minh được ngữ pháp nên Speakroom sẽ giữ nguyên câu này. Hãy thử gửi lại sau.`);
+          return;
         } finally {
           evaluating = false;
           send.disabled = false;
