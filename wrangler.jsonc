@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "speakroom",
+  "main": "./server/gemini-learning.mjs",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/speakroom-ai/*"]
+  }
+}
