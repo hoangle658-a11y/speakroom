@@ -134,3 +134,39 @@ test('worker deployment actually routes API through Worker script', () => {
   assert.equal(config.assets.binding, 'ASSETS');
   assert.ok(config.assets.run_worker_first.includes('/api/speakroom-ai/*'));
 });
+
+test('Live ephemeral token uses v1beta and locks Gemini Live model', async () => {
+  const original = globalThis.fetch;
+  let call;
+  globalThis.fetch = async (url, options) => {
+    call = { url: String(url), body: JSON.parse(options.body) };
+    return Response.json({ name: 'auth_tokens/mock-test-token' });
+  };
+  try {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/live-token', 'POST',
+      { level: 'beginner' }), env);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).model, 'gemini-3.8-live');
+    assert.match(call.url, /\/v1beta\/auth_tokens$/);
+    assert.equal(call.body.uses, 1);
+    assert.equal(call.body.liveConnectConstraints.model, 'models/gemini-3.8-live');
+    assert.deepEqual(call.body.liveConnectConstraints.config.responseModalities, ['AUDIO']);
+  } finally { globalThis.fetch = original; }
+});
+
+test('voice client uses constrained v1beta WebSocket and attaches ephemeral token', () => {
+  const source = readFileSync(new URL('../dist/live-tutor.js', import.meta.url), 'utf8');
+  assert.match(source, /v1beta\.GenerativeService\.BidiGenerateContentConstrained/);
+  assert.match(source, /url\.searchParams\.set\('access_token', grant\.token\)/);
+  assert.match(source, /current\.closing\) stop\(/);
+});
+
+test('Gemini token unavailable is never silently presented as a working voice session', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ error: { message: 'Model not found' } }, { status: 404 });
+  try {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/live-token', 'POST',
+      { level: 'beginner' }), env);
+    assert.equal(response.status, 502);
+  } finally { globalThis.fetch = original; }
+});
