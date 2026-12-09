@@ -1,4 +1,4 @@
-const LIVE_SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+const LIVE_SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const PCM_RATE = 16000;
 const CAPTURE_PROCESSOR = 'speakroom-microphone';
 const FRAME_SAMPLES = 800;
@@ -629,7 +629,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     .then(result => {
       if (disposed) return;
       available = result?.configured === true && result?.live === true;
-      setStatus(available ? 'Sẵn sàng kết nối' : 'Gia sư giọng nói chưa được kết nối. Bạn vẫn có thể luyện nói theo tình huống.', available ? 'ready' : 'unavailable');
+      setStatus(available ? 'Sẵn sàng nói hoặc nhắn tin với gia sư' : 'Giọng nói chưa khả dụng. Bạn vẫn có thể thử nhắn tin với gia sư bên dưới.', available ? 'ready' : 'unavailable');
       refreshControls();
     })
     .catch(() => {
