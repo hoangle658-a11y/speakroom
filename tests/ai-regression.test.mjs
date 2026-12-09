@@ -167,6 +167,7 @@ test('Gemini token unavailable is never silently presented as a working voice se
   try {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/live-token', 'POST',
       { level: 'beginner' }), env);
-    assert.equal(response.status, 502);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, 'provider_model_unavailable');
   } finally { globalThis.fetch = original; }
 });
