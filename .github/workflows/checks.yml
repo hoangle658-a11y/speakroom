@@ -1,0 +1,24 @@
+name: Speakroom checks
+on:
+  push:
+    branches:
+      - main
+      - fix/ai-graded-practice-and-tutor
+  pull_request:
+    branches:
+      - main
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: JavaScript syntax
+        run: |
+          find dist server -name '*.js' -o -name '*.mjs' | while IFS= read -r file; do node --check "$file" || exit 1; done
+      - name: Learning data checks
+        run: node scripts/check-learning-content.mjs
+      - name: AI behavior regression
+        run: node --test tests/*.test.mjs
