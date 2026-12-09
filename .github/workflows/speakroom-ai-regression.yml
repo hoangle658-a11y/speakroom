@@ -1,0 +1,21 @@
+name: Speakroom AI regression
+on:
+  push:
+    branches: ["fix/ai-graded-practice-and-tutor", main]
+  pull_request:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check server/gemini-learning.mjs
+      - run: node --check dist/practice.js
+      - run: node --check dist/live-tutor.js
+      - run: node --check dist/learning-ai.js
+      - run: node --test tests/ai-regression.test.mjs
+      - run: node scripts/check-learning-content.mjs
