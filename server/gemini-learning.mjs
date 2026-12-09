@@ -429,10 +429,10 @@ async function liveToken(key, context) {
         outputAudioTranscription: {},
       },
     },
-  });
+  }, 'v1alpha');
   if (failure) return failure;
   const token = cleanText(data?.name, 4096);
-  if (!/^auth_tokens\/[^\s\u0000-\u001F\u007F]+$/u.test(token)) {
+  if (!/^auth_?tokens\/[^\s\u0000-\u001F\u007F]+$/iu.test(token)) {
     return error(502, 'invalid_live_token', 'Gemini chưa cấp quyền mở phiên nói trực tiếp.');
   }
   return json({ token, model: liveModel, expiresAt, newSessionExpiresAt });
