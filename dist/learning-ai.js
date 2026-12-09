@@ -18,7 +18,9 @@ const errorHints = new Map([
   ['invalid_evaluation', 'Gemini chưa trả kết quả hợp lệ.'],
   ['invalid_expression', 'Gemini chưa trả được gợi ý hoàn chỉnh.'],
   ['invalid_expression_request', 'Yêu cầu diễn đạt chưa đúng định dạng.'],
-  ['sign_in_required', 'Đăng nhập lại để dùng Gemini.'],
+  ['sign_in_required', 'Đăng nhập qua Cloudflare Access để dùng AI.'],
+  ['auth_not_configured', 'Speakroom chưa thiết lập lớp xác thực AI an toàn trên Cloudflare.'],
+  ['invalid_chat_request', 'Tin nhắn gửi cho gia sư chưa hợp lệ.'],
   ['origin_denied', 'Mở bài luyện trực tiếp trên Speakroom để dùng Gemini.'],
 ]);
 
