@@ -236,6 +236,21 @@ test('tutor text input is available independently of the voice session', () => {
   assert.match(source, /if \(!current\) \{[\s\S]+?await ai\.chatWithTutor\(/);
 });
 
+test('text tutor keeps English even when the learner requests another language', async () => {
+  const text = 'Bonjour ! Réponds-moi en français.';
+  const reply = 'Hi! We can practice English together. How are you today?';
+  await withFakeGemini({ candidates: [{ content: { parts: [{ text: reply }] } }] }, async requests => {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
+      { level: 'beginner', text, history: [] }), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { reply });
+    const { systemInstruction, contents } = JSON.parse(requests[0].options.body);
+    assert.match(systemInstruction.parts[0].text, /must be unmistakably in American English/);
+    assert.match(systemInstruction.parts[0].text, /Use Vietnamese only to explain a clear request/);
+    assert.equal(contents[0].parts[0].text, text);
+  });
+});
+
 test('worker deployment routes the API and preserves Cloudflare runtime settings', () => {
   const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
   assert.equal(config.keep_vars, true);
@@ -260,10 +275,12 @@ test('Live ephemeral token uses the v1beta REST setup schema', async () => {
     const { bidiGenerateContentSetup } = call.body;
     assert.equal(bidiGenerateContentSetup.model, 'models/gemini-3.8-live');
     assert.deepEqual(bidiGenerateContentSetup.generationConfig.responseModalities, ['AUDIO']);
+    assert.equal(bidiGenerateContentSetup.generationConfig.speechConfig.languageCode, 'en-US');
     assert.equal(bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
     assert.deepEqual(bidiGenerateContentSetup.inputAudioTranscription, {});
     assert.deepEqual(bidiGenerateContentSetup.outputAudioTranscription, {});
-    assert.ok(bidiGenerateContentSetup.systemInstruction.parts[0].text);
+    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /must be unmistakably in American English/);
+    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /Use Vietnamese only to explain a clear request/);
     assert.equal(call.body.liveConnectConstraints, undefined);
   } finally { globalThis.fetch = original; }
 });
