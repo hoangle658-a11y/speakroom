@@ -419,17 +419,17 @@ async function liveToken(key, context) {
     uses: 1,
     expireTime: expiresAt,
     newSessionExpireTime: newSessionExpiresAt,
-    bidiGenerateContentSetup: {
+    liveConnectConstraints: {
       model: 'models/' + liveModel,
-      generationConfig: {
+      config: {
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
+        systemInstruction: { parts: [{ text: liveInstructions(context) }] },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
       },
-      systemInstruction: { parts: [{ text: liveInstructions(context) }] },
-      inputAudioTranscription: { languageCodes: ['en-US', 'vi-VN'] },
-      outputAudioTranscription: {},
     },
-  }, 'v1alpha');
+  });
   if (failure) return failure;
   const token = cleanText(data?.name, 4096);
   if (!/^auth_tokens\/[^\s\u0000-\u001F\u007F]+$/u.test(token)) {
