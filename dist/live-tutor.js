@@ -1,4 +1,4 @@
-const LIVE_SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+const LIVE_SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const PCM_RATE = 16000;
 const CAPTURE_PROCESSOR = 'speakroom-microphone';
 const FRAME_SAMPLES = 800;
