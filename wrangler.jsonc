@@ -3,6 +3,7 @@
   "name": "speakroom",
   "main": "./server/gemini-learning.mjs",
   "compatibility_date": "2026-12-09",
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

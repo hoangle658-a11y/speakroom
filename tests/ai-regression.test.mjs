@@ -236,8 +236,9 @@ test('tutor text input is available independently of the voice session', () => {
   assert.match(source, /if \(!current\) \{[\s\S]+?await ai\.chatWithTutor\(/);
 });
 
-test('worker deployment actually routes API through Worker script', () => {
+test('worker deployment routes the API and preserves Cloudflare runtime settings', () => {
   const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+  assert.equal(config.keep_vars, true);
   assert.equal(config.assets.binding, 'ASSETS');
   assert.ok(config.assets.run_worker_first.includes('/api/speakroom-ai/*'));
 });
