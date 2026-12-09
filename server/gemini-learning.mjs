@@ -1,5 +1,6 @@
-const apiRoot = 'https://generativelanguage.googleapis.com/v1beta';
-const evaluationModel = 'gemini-4-hydrogen';
+const apiRoot = 'https://generativelanguage.googleapis.com';
+// Stable public IDs, not an unreleased or internal model name.
+const evaluationModel = 'gemini-3.8-flash';
 const liveModel = 'gemini-3.8-live';
 const scoreLimits = { context: 40, grammar: 25, vocabulary: 20, natural: 15 };
 const labels = new Map([
@@ -127,6 +128,7 @@ const routes = new Map([
   ['/api/speakroom-ai/evaluate', 'POST'],
   ['/api/speakroom-ai/express', 'POST'],
   ['/api/speakroom-ai/live-token', 'POST'],
+  ['/api/speakroom-ai/chat', 'POST'],
 ]);
 
 function json(value, status = 200, extraHeaders = {}) {
@@ -220,12 +222,12 @@ async function providerError(response) {
   return error(502, 'provider_error', 'Gemini chưa xử lý được yêu cầu này. Hãy thử lại sau.');
 }
 
-async function postGemini(path, key, body) {
+async function postGemini(path, key, body, apiVersion = 'v1beta') {
   const signal = AbortSignal.timeout(18_000);
   const timeout = () => ({ failure: error(504, 'provider_timeout', 'Gemini chưa phản hồi trong thời gian chờ.') });
   let response;
   try {
-    response = await fetch(apiRoot + path, {
+    response = await fetch(`${apiRoot}/${apiVersion}${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -293,7 +295,7 @@ function validateEvaluation(candidate, original, guidedSpeaking) {
       !isRecord(candidate.scores)) return null;
   const { severity } = candidate;
   const accepted = guidedSpeaking ? severity === 'none' : severity !== 'major';
-  if (candidate.accepted !== accepted && !(guidedSpeaking && severity === 'minor' && candidate.accepted)) return null;
+  if (candidate.accepted !== accepted) return null;
   const issues = guidedSpeaking ? validateIssues(candidate.issues, severity) : undefined;
   if (guidedSpeaking && !issues) return null;
   const scores = {};
@@ -427,7 +429,7 @@ async function liveToken(key, context) {
       inputAudioTranscription: { languageCodes: ['en-US', 'vi-VN'] },
       outputAudioTranscription: {},
     },
-  });
+  }, 'v1alpha');
   if (failure) return failure;
   const token = cleanText(data?.name, 4096);
   if (!/^auth_tokens\/[^\s\u0000-\u001F\u007F]+$/u.test(token)) {
@@ -436,15 +438,78 @@ async function liveToken(key, context) {
   return json({ token, model: liveModel, expiresAt, newSessionExpiresAt });
 }
 
+
+// Requests to public Workers cannot trust user-supplied identity headers.
+// Cloudflare Access JWTs must be checked against the team's own signing keys.
+async function verifyCloudflareAccess(request, env) {
+  const issuer = String(env.SPEAKROOM_ACCESS_TEAM_DOMAIN || '').replace(/\/$/, '');
+  const audience = String(env.SPEAKROOM_ACCESS_AUD || '');
+  if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/i.test(issuer) || !audience) return false;
+  const token = request.headers.get('Cf-Access-Jwt-Assertion') || '';
+  const parts = token.split('.');
+  if (parts.length !== 3 || token.length > 12000) return false;
+  const decode = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
+  try {
+    const header = JSON.parse(new TextDecoder().decode(decode(parts[0])));
+    const claims = JSON.parse(new TextDecoder().decode(decode(parts[1])));
+    const now = Math.floor(Date.now() / 1000);
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string' ||
+        claims.iss !== issuer || ![claims.aud].flat().includes(audience) ||
+        typeof claims.exp !== 'number' || claims.exp <= now ||
+        (typeof claims.nbf === 'number' && claims.nbf > now) ||
+        (typeof claims.iat === 'number' && claims.iat > now + 60)) return false;
+    const certs = await fetch(issuer + '/cdn-cgi/access/certs', { signal: AbortSignal.timeout(5000) });
+    if (!certs.ok) return false;
+    const jwks = await certs.json();
+    const jwk = jwks.keys?.find(k => k.kid === header.kid && k.kty === 'RSA' && (!k.alg || k.alg === 'RS256'));
+    if (!jwk) return false;
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, decode(parts[2]),
+      new TextEncoder().encode(parts[0] + '.' + parts[1]));
+  } catch { return false; }
+}
+
+async function tutorChat(key, payload, context) {
+  const message = cleanText(payload?.text, 500);
+  if (!message || !Array.isArray(payload?.history) || payload.history.length > 12) {
+    return error(400, 'invalid_chat_request', 'Nội dung hội thoại chưa hợp lệ.');
+  }
+  const history = [];
+  for (const item of payload.history) {
+    if (!isRecord(item) || !['user', 'model'].includes(item.role)) return error(400, 'invalid_chat_request', 'Lịch sử hội thoại chưa hợp lệ.');
+    const text = cleanText(item.text, 500);
+    if (!text) return error(400, 'invalid_chat_request', 'Lịch sử hội thoại chưa hợp lệ.');
+    history.push({ role: item.role, parts: [{ text }] });
+  }
+  const { failure, data } = await postGemini(`/models/${evaluationModel}:generateContent`, key, {
+    systemInstruction: { parts: [{ text: liveInstructions(context) }] },
+    contents: [...history, { role: 'user', parts: [{ text: message }] }],
+    generationConfig: { maxOutputTokens: 600, thinkingConfig: { thinkingLevel: 'LOW' } },
+  });
+  if (failure) return failure;
+  const text = data?.candidates?.[0]?.content?.parts?.filter(part => typeof part?.text === 'string' && !part.thought)
+    .map(part => part.text).join('').trim();
+  return text ? json({ reply: text.slice(0, 1500) }) : error(502, 'invalid_provider_response', 'Gia sư chưa trả về nội dung trò chuyện.');
+}
+
 export async function handleGeminiLearning(request, env = {}) {
   const { pathname, origin } = new URL(request.url);
   const method = routes.get(pathname);
   if (!method) return null;
   if (request.method !== method) return error(405, 'method_not_allowed', 'Phương thức này không được hỗ trợ.', { Allow: method });
 
-  // Sites injects this identity after authenticating the visitor.
-  if (!request.headers.get('oai-authenticated-user-id')?.trim()) {
-    return error(401, 'sign_in_required', 'Hãy đăng nhập để luyện với Gemini.');
+  // Sites identity is only trusted in an explicitly configured Sites deployment.
+  // On Cloudflare, require a cryptographically verified Access JWT.
+  if (env.SPEAKROOM_AUTH_MODE === 'sites') {
+    if (!request.headers.get('oai-authenticated-user-id')?.trim()) {
+      return error(401, 'sign_in_required', 'Hãy đăng nhập để luyện với Gemini.');
+    }
+  } else if (env.SPEAKROOM_AUTH_MODE === 'access') {
+    if (!(await verifyCloudflareAccess(request, env))) {
+      return error(401, 'sign_in_required', 'Hãy đăng nhập bằng Cloudflare Access để sử dụng gia sư.');
+    }
+  } else {
+    return error(503, 'auth_not_configured', 'Chưa thiết lập xác thực an toàn cho AI trên hosting này.');
   }
   const requestOrigin = request.headers.get('Origin');
   if ((requestOrigin && requestOrigin !== origin) || (method === 'POST' && !requestOrigin)
@@ -463,7 +528,9 @@ export async function handleGeminiLearning(request, env = {}) {
   if (pathname.endsWith('/express')) return express(key, payload);
   const context = readContext(payload);
   if (!context) return error(400, 'invalid_request', 'Yêu cầu chưa đúng định dạng hoặc thiếu trình độ.');
-  return pathname.endsWith('/evaluate') ? evaluate(key, payload, context) : liveToken(key, context);
+  if (pathname.endsWith('/evaluate')) return evaluate(key, payload, context);
+  if (pathname.endsWith('/chat')) return tutorChat(key, payload, context);
+  return liveToken(key, context);
 }
 
 export default {
