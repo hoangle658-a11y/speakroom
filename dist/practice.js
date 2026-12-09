@@ -134,7 +134,7 @@ export const openPractice = (() => {
     const close = dialog.querySelector('.spr-close');
     const controller = new AbortController();
     const audio = new Audio();
-    const reactionAudio = new WeakMap();
+    const replyAudio = new WeakMap();
     const clips = voiceClips[lesson.sourceLessonId || lesson.id];
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const mediaDevices = window.navigator.mediaDevices;
@@ -607,7 +607,9 @@ export const openPractice = (() => {
       const sentences = Array.isArray(line) ? line : [line];
       const speakingStatus = footer.querySelector('.spr-live-status');
       const originalStatus = speakingStatus?.textContent;
-      if (speakingStatus) speakingStatus.textContent = `${partnerName} đang nói…`;
+      if (speakingStatus) speakingStatus.textContent = button.dataset.action === 'listen-correction'
+        ? 'Đang đọc câu đã sửa…'
+        : `${partnerName} đang nói…`;
       const restoreStatus = () => {
         button.classList.remove('spr-playing');
         if (speakingStatus) speakingStatus.textContent = originalStatus;
@@ -690,6 +692,7 @@ export const openPractice = (() => {
       const en = feedback.repeat ? `${feedback.en} ${turn.prompt}` : feedback.en;
       const vi = feedback.repeat ? `${feedback.vi} ${turn.promptVi}` : feedback.vi;
       const grade = feedback.ai;
+      const needsCorrection = grade?.accepted === false;
       const response = document.createElement('div');
       response.className = 'spr-reply';
       response.innerHTML = `
@@ -697,7 +700,7 @@ export const openPractice = (() => {
           <span class="spr-speaker">Bạn</span>
           <p lang="en" class="spr-user-bubble">${escapeHtml(reply.text)}</p>
         </div>
-        <div class="spr-partner-message spr-reaction">
+        ${needsCorrection ? '' : `<div class="spr-partner-message spr-reaction">
           <div class="spr-avatar spr-avatar-small" aria-hidden="true">${partnerInitial}</div>
           <div class="spr-prompt-content">
             <span class="spr-speaker">${escapeHtml(partnerName)}</span>
@@ -711,7 +714,7 @@ export const openPractice = (() => {
               ${feedback.repeat ? action('listen', 'Nghe lại câu hỏi', 'replay') : ''}
             </div>
           </div>
-        </div>
+        </div>`}
         ${grade ? `<details class="spr-ai-result" ${grade.accepted ? '' : 'open'}>
           <summary>${grade.accepted ? 'Phản hồi AI' : 'Sửa câu trước khi đi tiếp'} · ${grade.total}/100</summary>
           <p>Ý và ngữ cảnh ${grade.scores.context}/40 · Ngữ pháp ${grade.scores.grammar}/25 · Từ vựng ${grade.scores.vocabulary}/20 · Tự nhiên ${grade.scores.natural}/15</p>
@@ -720,7 +723,9 @@ export const openPractice = (() => {
             <dt>Cách nói tự nhiên hơn</dt><dd lang="en">${escapeHtml(grade.natural)}</dd></dl>
           ${grade.issues.length ? `<ul class="spr-ai-issues">${grade.issues.map(issue =>
             `<li><strong>${speakingIssueLabels[issue.category]}</strong> · ${escapeHtml(issue.explanationVi)}</li>`).join('')}</ul>` : ''}
-          <p>${escapeHtml(grade.explanationVi)}</p></details>` : ''}
+          <p>${escapeHtml(grade.explanationVi)}</p>
+          ${needsCorrection ? action('listen-correction', 'Nghe câu đã sửa', 'sound') : ''}
+        </details>` : ''}
         ${feedback.hint ? `<div class="spr-feedback" role="status">
           <div class="spr-feedback-icon">${icon('bulb', 16)}</div>
           <div><strong>${grade ? 'Bạn thử nói lại hoặc sửa câu trong ô trả lời' : 'Thử bám sát ý của câu hỏi'}</strong><p>${escapeHtml(feedback.hint)}</p>
@@ -729,13 +734,12 @@ export const openPractice = (() => {
         </div>` : ''}`;
       turnArticle.append(response);
       scroll.scrollTop = scroll.scrollHeight;
-      const listen = response.querySelector('[data-action="listen-reaction"]');
-      const spokenReply = [feedback.en];
+      const listen = response.querySelector(needsCorrection
+        ? '[data-action="listen-correction"]'
+        : '[data-action="listen-reaction"]');
+      const spokenReply = [needsCorrection ? grade.corrected : feedback.en];
       if (feedback.repeat) spokenReply.push(turn.prompt);
-      if (grade && !grade.accepted && !normalizeReply(feedback.en).includes(normalizeReply(grade.corrected))) {
-        spokenReply.push(grade.corrected);
-      }
-      reactionAudio.set(listen, spokenReply);
+      replyAudio.set(listen, spokenReply);
       return listen;
     }
 
@@ -804,14 +808,14 @@ export const openPractice = (() => {
       const listen = showFeedback(feed.lastElementChild, reply);
       if (aside) {
         setDraft(input, '');
-        if (voiceMode) speak(reactionAudio.get(listen), listen);
+        if (voiceMode) speak(replyAudio.get(listen), listen);
         else input.focus({ preventScroll: true });
         return;
       }
       attempts[currentIndex] += 1;
       if (!feedback.matched) {
         const retry = renderComposer(response);
-        if (voiceMode) speak(reactionAudio.get(listen), listen);
+        if (voiceMode) speak(replyAudio.get(listen), listen);
         else retry.focus({ preventScroll: true });
         return;
       }
@@ -883,7 +887,8 @@ export const openPractice = (() => {
           speak(examples(turn)[Number(button.dataset.example)].en, button);
           break;
         case 'listen-reaction':
-          speak(reactionAudio.get(button), button);
+        case 'listen-correction':
+          speak(replyAudio.get(button), button);
           break;
         case 'translate': {
           const message = button.closest('.spr-prompt-content');
