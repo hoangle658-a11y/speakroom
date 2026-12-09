@@ -13,14 +13,19 @@ const errorHints = new Map([
   ['provider_request_rejected', 'Gemini không chấp nhận yêu cầu của Speakroom.'],
   ['provider_timeout', 'Gemini phản hồi quá chậm. Bạn có thể thử lại sau.'],
   ['provider_unreachable', 'Speakroom chưa kết nối được với Gemini.'],
+  ['network_unavailable', 'Trình duyệt chưa kết nối được với API của Speakroom.'],
   ['provider_error', 'Gemini chưa xử lý được lượt này.'],
   ['invalid_provider_response', 'Gemini chưa trả kết quả hợp lệ.'],
   ['invalid_evaluation', 'Gemini chưa trả kết quả hợp lệ.'],
   ['invalid_expression', 'Gemini chưa trả được gợi ý hoàn chỉnh.'],
   ['invalid_expression_request', 'Yêu cầu diễn đạt chưa đúng định dạng.'],
-  ['sign_in_required', 'Đăng nhập qua Cloudflare Access để dùng AI.'],
+  ['sign_in_required', 'Hãy đăng nhập để dùng AI.'],
+  ['access_sign_in_required', 'Hãy đăng nhập bằng Cloudflare Access để dùng AI.'],
+  ['ai_route_missing', 'API AI chưa được triển khai trên địa chỉ Speakroom này.'],
   ['auth_not_configured', 'Speakroom chưa thiết lập lớp xác thực AI an toàn trên Cloudflare.'],
   ['invalid_chat_request', 'Tin nhắn gửi cho gia sư chưa hợp lệ.'],
+  ['invalid_live_token', 'Gemini chưa cấp mã phiên thoại hợp lệ.'],
+  ['invalid_request', 'Yêu cầu chưa đúng định dạng hoặc quá dài.'],
   ['origin_denied', 'Mở bài luyện trực tiếp trên Speakroom để dùng Gemini.'],
 ]);
 
@@ -39,7 +44,16 @@ async function requestJson(url, options, maxWait, signal) {
     abort();
   }, maxWait);
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, { ...options, redirect: 'manual', signal: controller.signal }).catch(error => {
+      if (controller.signal.aborted) throw error;
+      throw Object.assign(new Error('Could not reach Speakroom AI', { cause: error }), { code: 'network_unavailable' });
+    });
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      throw Object.assign(new Error('Sign-in required'), { code: 'access_sign_in_required' });
+    }
+    if (response.status === 404) {
+      throw Object.assign(new Error('AI route unavailable'), { code: 'ai_route_missing' });
+    }
     if (!response.headers.get('content-type')?.includes('application/json')) {
       throw new Error('Response unavailable');
     }
@@ -62,9 +76,7 @@ async function requestJson(url, options, maxWait, signal) {
 
 async function readStatus() {
   try {
-    const status = await requestJson(new URL('status', base), {
-      credentials: 'same-origin', cache: 'no-store',
-    }, 4500);
+    const status = await requestTutorStatus();
     if (status?.configured === true) {
       return { configured: true, evaluation: status.evaluation === true, live: status.live === true };
     }
@@ -84,14 +96,32 @@ export function learningAIStatus() {
   return pendingStatus;
 }
 
+export function requestTutorStatus(signal) {
+  return requestJson(new URL('status', base), { credentials: 'same-origin', cache: 'no-store' }, 8000, signal);
+}
+
+function postJson(endpoint, request, signal) {
+  return requestJson(new URL(endpoint, base), {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  }, 25_000, signal);
+}
+
+export function requestTutorToken(context, signal) {
+  return postJson('live-token', context, signal);
+}
+
+export async function chatWithTutor(request, signal) {
+  const result = await postJson('chat', request, signal);
+  if (typeof result?.reply === 'string' && result.reply.trim() && result.reply.length <= 1500) return result.reply;
+  throw Object.assign(new Error('Tutor response format'), { code: 'invalid_provider_response' });
+}
+
 const expressionRegisters = new Set(['casual', 'polite', 'formal', 'neutral']);
 
 export async function suggestExpression(request, signal) {
-  const result = await requestJson(new URL('express', base), {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  }, 20_000, signal);
+  const result = await postJson('express', request, signal);
   if (validExpression(result, request.mode)) return result;
   throw Object.assign(new Error('Expression response format'), { code: 'invalid_expression' });
 }
@@ -110,11 +140,7 @@ const limits = { context: 40, grammar: 25, vocabulary: 20, natural: 15 };
 const speakingIssueCategories = new Set(['grammar', 'vocabulary', 'structure', 'context']);
 
 export async function gradeOpenAnswer({ signal, ...answer }) {
-  const item = await requestJson(new URL('evaluate', base), {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(answer),
-  }, 20_000, signal);
+  const item = await postJson('evaluate', answer, signal);
   if (typeof item?.accepted !== 'boolean'
     || !['none', 'minor', 'major'].includes(item.severity)
     || !['original', 'corrected', 'natural', 'explanationVi', 'reaction'].every(key =>

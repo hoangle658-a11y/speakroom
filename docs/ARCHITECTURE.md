@@ -31,18 +31,20 @@ Speakroom là ứng dụng luyện tiếng Anh A1–C1. Giao diện chạy bằn
 
 Chỉ câu trả lời thực sự mới được gửi sang bước chấm hoặc tiếp tục hội thoại. **Dùng mẫu** điền bản nháp để người học sửa. Bài tính điểm dùng khung câu hoặc ví dụ khác để tránh tiết lộ đáp án. Bộ đếm thời gian vẫn chạy khi đang xin trợ giúp. Khi Gemini gián đoạn, giao diện phân biệt mẫu có sẵn của bài và yêu cầu cần AI hiểu ý.
 
-## API của Sites
+## API của Speakroom
 
-Worker trong `server/gemini-learning.mjs` nhận danh tính từ cổng đăng nhập Sites, kiểm tra phương thức và nguồn gửi yêu cầu, rồi dùng cấu hình bí mật phía máy chủ.
+Worker trong `server/gemini-learning.mjs` kiểm tra phương thức và nguồn gửi yêu cầu. Worker nhận danh tính từ cổng đăng nhập Sites hoặc xác minh JWT của Cloudflare Access, tùy môi trường triển khai.
 
 | Đường dẫn | Mục đích |
 | --- | --- |
 | `GET /api/speakroom-ai/status` | Trả trạng thái cấu hình chấm bài và Gia sư AI |
-| `POST /api/speakroom-ai/evaluate` | Gửi câu hỏi và câu trả lời dạng chữ lên Gemini. Luyện nói gửi `gradingMode: 'guided_speaking'` để nhận danh sách lỗi và yêu cầu sửa trước khi đi tiếp. Bài nghe nhanh dùng cách chấm thông thường |
+| `GET /api/speakroom-ai/sign-in` | Qua xác thực rồi quay về khu Gia sư |
+| `POST /api/speakroom-ai/evaluate` | Gửi câu hỏi và câu trả lời dạng chữ lên Gemini. Luyện chat và Luyện nói gửi `gradingMode: 'guided_speaking'` để nhận danh sách lỗi và yêu cầu sửa trước khi đi tiếp. Bài nghe nhanh dùng cách chấm thông thường |
 | `POST /api/speakroom-ai/express` | Xác định câu trả lời thật, câu cần hỏi lại hoặc yêu cầu gợi ý. Nhận bản nháp, câu hỏi, trình độ và tối đa sáu lượt gần đây. Bài có điểm gửi cờ `graded`, còn đáp án chính thức được giữ trong bài |
+| `POST /api/speakroom-ai/chat` | Trả lời bằng chữ và nhận tối đa 12 tin trước đó để giữ ngữ cảnh |
 | `POST /api/speakroom-ai/live-token` | Cấp mã dùng một lần để trình duyệt mở Gemini Live. Worker giữ khóa API dài hạn |
 
-Biến môi trường `GEMINI_API_KEY` và `GEMINI_FREE_TIER_CONFIRMED` được quản lý ở môi trường chạy. Mã hiện tại chọn `gemini-4-hydrogen` cho chấm bài và `gemini-3.8-live` cho hội thoại. Trạng thái cấu hình chỉ cho biết Worker có biến môi trường cần thiết. Kiểm tra một lượt chấm hoặc một phiên thật để biết mô hình đang phản hồi.
+Biến môi trường `GEMINI_API_KEY` và `GEMINI_FREE_TIER_CONFIRMED` được quản lý ở môi trường chạy. Mã chọn `gemini-3.8-flash` cho chấm bài, gợi ý và chat chữ, cùng `gemini-3.8-live` cho hội thoại bằng giọng nói. Tuyến trạng thái báo cấu hình của Worker. Dùng một lượt chấm, một tin nhắn và một phiên thoại thật để xác nhận từng đường gọi Gemini.
 
 ## Tiến độ và dữ liệu học
 

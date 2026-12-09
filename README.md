@@ -23,6 +23,7 @@ Máy chủ Python phục vụ phần tĩnh. Luyện chat, giáo trình, ngữ ph
 
 ```sh
 node scripts/check-learning-content.mjs
+node --test tests/*.test.mjs
 git switch -c ten-nhanh-cua-ban
 ```
 
@@ -38,10 +39,10 @@ Trình kiểm tra đối chiếu 30 tình huống hội thoại gốc, 120 bài 
 
 Nếu chỉ cần phần tĩnh, có thể dừng ở bước trên. Trợ lý diễn đạt trong bản tĩnh chỉ hiện mẫu có sẵn khi phù hợp và báo khi cần Gemini. Để phục hồi đầy đủ, phục vụ giao diện và các tuyến `/api/speakroom-ai/*` trên cùng origin:
 
-1. Dùng runtime hỗ trợ ES module Worker và các API chuẩn `Request`, `Response`, `fetch`. Trên Cloudflare Workers, đặt `server/gemini-learning.mjs` làm hoặc nhập vào entrypoint và cấu hình Workers Static Assets trỏ tới `./dist` với binding tên `ASSETS`. Bảo đảm tuyến `/api/speakroom-ai/*` chạy qua Worker, và dùng cùng hostname cho giao diện lẫn API.
-2. Cung cấp xác thực cho API. Worker gốc dựa vào `oai-authenticated-user-id` do Sites cung cấp. Trên hosting riêng, dùng lớp xác thực phía máy chủ, chẳng hạn Cloudflare Access với kiểm tra chữ ký, issuer, audience và thời hạn JWT. Loại bỏ header danh tính đến từ trình duyệt, xác minh quyền của người dùng rồi mới chuyển danh tính xác thực bằng header nội bộ cho Worker. Chặn đường truy cập trực tiếp bỏ qua lớp xác thực. Giữ kiểm tra cùng origin, giới hạn yêu cầu và bổ sung hạn mức gọi API phù hợp.
+1. Trên Cloudflare Workers, dùng `wrangler.jsonc` tại gốc kho để triển khai mã Worker và thư mục `dist/` cùng nhau. Cấu hình này chuyển `/api/speakroom-ai/*` qua Worker trên cùng hostname với giao diện. Nếu tuyến trạng thái AI trả 404, hãy kiểm tra bản triển khai có chạy Worker hay chỉ phục vụ tệp tĩnh.
+2. Trên Cloudflare, bảo vệ `/api/speakroom-ai/*` bằng ứng dụng Cloudflare Access. Đặt `SPEAKROOM_AUTH_MODE=access`, `SPEAKROOM_ACCESS_TEAM_DOMAIN=https://YOURTEAM.cloudflareaccess.com` và `SPEAKROOM_ACCESS_AUD` của ứng dụng đó. Worker xác minh chữ ký, issuer, audience và thời hạn JWT. Nút đăng nhập trở về khu Gia sư khi xác thực xong. Chỉ dùng `SPEAKROOM_AUTH_MODE=sites` trong ChatGPT Sites, nơi hạ tầng cung cấp và bảo vệ header danh tính. Giữ kiểm tra cùng origin và bổ sung hạn mức gọi API phù hợp.
 3. Đặt `GEMINI_API_KEY` trong kho bí mật của hosting. Chỉ đặt `GEMINI_FREE_TIER_CONFIRMED=true` sau khi xác nhận dự án Gemini phù hợp. Worker dùng `generateContent` để chấm và cấp mã phiên ngắn hạn cho trình duyệt kết nối Gemini Live. Kiểm tra hai model được cấu hình trong `server/gemini-learning.mjs` còn khả dụng với tài khoản Gemini. Nếu phải đổi model, thử cả phản hồi chấm và phiên Live trên bản sao trước khi đưa lên hosting riêng.
-4. Kiểm tra truy cập API không đăng nhập trả 401 và yêu cầu POST khác origin bị từ chối. Tiếp theo kiểm tra trạng thái khi đã đăng nhập, thử một lượt chấm bài, một gợi ý diễn đạt và một phiên Live. Cấu hình CSP và kết nối mạng theo danh sách dưới đây.
+4. Kiểm tra yêu cầu chưa đăng nhập được Cloudflare Access chuyển tới màn hình đăng nhập hoặc Worker trả 401, và yêu cầu POST khác origin bị từ chối. Sau khi đăng nhập, thử một câu sai ngữ pháp phải sửa trước khi chuyển lượt, một gợi ý diễn đạt, một tin nhắn không bật mic và một phiên Live có âm thanh hai chiều cùng bản chép lời. Kiểm tra 429/503 giữ nguyên lượt và nháp. Cấu hình CSP và kết nối mạng theo danh sách dưới đây.
 
 ChatGPT Sites quản lý công bố, quyền truy cập và bí mật cho bản gốc. `.openai/hosting.json` trong kho lưu cấu hình của bản gốc để đối chiếu. Khi phục hồi thành một dự án Sites riêng, dùng ID của dự án được tạo cho lần phục hồi trong cấu hình của bản đó. Lệnh chuẩn bị gói Worker cho Sites chỉ tạo tệp trên máy:
 
@@ -61,8 +62,4 @@ node scripts/build-sites-worker.mjs /duong-dan-tuyet-doi/thu-muc-trong
 
 Repository Private quản lý quyền xem và phát triển bản sao. Khi chuyển sang tài khoản Codex khác, cấp quyền repository cho tài khoản GitHub của người cần truy cập.
 
-## Triển khai bản sửa AI
-
-Dùng `wrangler.jsonc` tại gốc repo để triển khai Worker và static assets cùng nhau. Thiết lập bí mật `GEMINI_API_KEY` trong Cloudflare Workers, không đưa khóa vào repository. Sau khi xác minh hạn mức, khai báo `GEMINI_FREE_TIER_CONFIRMED=true`. Bật `SPEAKROOM_AUTH_MODE=access` với `SPEAKROOM_ACCESS_TEAM_DOMAIN=https://YOURTEAM.cloudflareaccess.com` và `SPEAKROOM_ACCESS_AUD` của ứng dụng Cloudflare Access; bảo vệ route `/api/speakroom-ai/*` qua Cloudflare Access. Không dùng `SPEAKROOM_AUTH_MODE=sites` trên Worker công khai vì danh tính qua header có thể bị giả mạo.
-
-Chạy `node --test tests/*.test.mjs` và `node scripts/check-learning-content.mjs`. Ngoài kiểm thử tự động, cần kiểm tra thực tế một câu sai ngữ pháp không chuyển lượt, chat bằng chữ trả lời được, giọng nói nghe/nói hai chiều, token Live thật và trạng thái 429/503. Không merge vào `main` trước khi các kiểm tra thực tế này đạt. GitHub không chứa và không xác minh được bí mật Cloudflare/Gemini.
+Chạy các kiểm tra thực tế ở trên trước khi merge bản sửa AI vào `main`. Bộ kiểm thử tự động mô phỏng phản hồi Gemini và chạy mà không cần khóa thực.

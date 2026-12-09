@@ -109,8 +109,12 @@ function stopPlayback(session) {
 
 function sendMessage(session, message) {
   if (session.socket?.readyState !== WebSocket.OPEN) return false;
-  session.socket.send(JSON.stringify(message));
-  return true;
+  try {
+    session.socket.send(JSON.stringify(message));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function audioOffset(value) {
@@ -160,8 +164,8 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   container.innerHTML = `
     <section class="live-tutor" aria-labelledby="live-tutor-title">
       <header class="welcome">
-        <h1 id="live-tutor-title">Gia sư AI giọng nói</h1>
-        <p>Trò chuyện tiếng Anh 1:1 và nhận góp ý trong lúc luyện.</p>
+        <h1 id="live-tutor-title">Gia sư AI</h1>
+        <p>Trò chuyện tiếng Anh bằng giọng nói hoặc tin nhắn và nhận góp ý trong lúc luyện.</p>
       </header>
       <div class="live-tutor-grid">
         <section class="live-session" aria-labelledby="live-setup-title">
@@ -181,15 +185,17 @@ export function renderLiveTutor(container, { openGuided } = {}) {
           <p class="live-notice">Gemini xử lý âm thanh và tin nhắn bạn gửi. Hãy dùng tên và thông tin giả khi nhập vai.</p>
           <div class="live-actions">
             <button type="button" data-live-start disabled>Bắt đầu nói</button>
+            <button type="button" data-live-retry hidden>Kiểm tra lại</button>
             <button type="button" data-live-mute hidden aria-pressed="false">Tắt micrô</button>
             <button type="button" data-live-end hidden>Kết thúc</button>
           </div>
+          <a data-live-sign-in class="live-guided" hidden>Đăng nhập bằng Cloudflare Access →</a>
           <a data-live-guided href="#voice" class="live-guided">Luyện nói theo tình huống →</a>
         </section>
         <section class="live-transcript" aria-labelledby="live-transcript-title">
           <h2 id="live-transcript-title">Nội dung hội thoại</h2>
           <div data-live-lines class="live-lines" role="log" aria-label="Nội dung hội thoại" aria-live="polite"></div>
-          <p data-live-empty class="live-empty">Lời nói của bạn và gia sư sẽ hiện tại đây.</p>
+          <p data-live-empty class="live-empty">Cuộc trò chuyện của bạn với gia sư sẽ hiện tại đây.</p>
           <form data-live-form class="live-text">
             <label for="live-message">Trò chuyện với gia sư bằng chữ (không cần mic)</label>
             <textarea id="live-message" data-live-text data-enter-submit enterkeyhint="send" rows="3" lang="en-US" placeholder="Gõ tiếng Anh, hoặc nhập ý bằng tiếng Việt để được gợi ý…"
@@ -205,12 +211,16 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   const level = root.querySelector('[data-live-level]');
   const scenario = root.querySelector('[data-live-scenario]');
   const start = root.querySelector('[data-live-start]');
+  const retry = root.querySelector('[data-live-retry]');
+  const signIn = root.querySelector('[data-live-sign-in]');
+  signIn.href = api('sign-in').href;
   const mute = root.querySelector('[data-live-mute]');
   const end = root.querySelector('[data-live-end]');
   const lines = root.querySelector('[data-live-lines]');
   const empty = root.querySelector('[data-live-empty]');
   const form = root.querySelector('[data-live-form]');
   const input = root.querySelector('[data-live-text]');
+  const submit = form.querySelector('[type="submit"]');
   for (const [value, label] of scenarioOptions) scenario.add(new Option(label, value));
 
   if (openGuided) root.querySelector('[data-live-guided]').addEventListener('click', event => {
@@ -223,8 +233,10 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   let available = false;
   let expressionHelp;
   let textChatBusy = false;
+  let checkingAvailability = false;
   const textChatHistory = [];
   const availabilityRequest = new AbortController();
+  const learningAI = import('./learning-ai.js');
   const decoder = new TextDecoder();
 
   function canSendText(current = session) {
@@ -254,12 +266,14 @@ export function renderLiveTutor(container, { openGuided } = {}) {
 
   function refreshControls() {
     start.hidden = Boolean(session);
-    start.disabled = !available;
-    level.disabled = scenario.disabled = Boolean(session);
+    start.disabled = !available || textChatBusy || checkingAvailability;
+    retry.disabled = textChatBusy || checkingAvailability;
+    level.disabled = scenario.disabled = Boolean(session) || textChatBusy;
     end.hidden = !session;
     end.textContent = session?.ready ? 'Kết thúc' : 'Hủy';
     mute.hidden = !session?.ready || Boolean(session?.closing);
     form.hidden = Boolean(session?.closing);
+    submit.disabled = checkingAvailability || textChatBusy || Boolean(session && !canSendText());
     end.disabled = Boolean(session?.closing);
     mute.setAttribute('aria-pressed', String(Boolean(session?.muted)));
     mute.textContent = session?.muted ? 'Bật micrô' : 'Tắt micrô';
@@ -272,13 +286,57 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     }
   }
 
+  function showAIError(error, ai) {
+    signIn.hidden = error?.code !== 'access_sign_in_required';
+    retry.hidden = !signIn.hidden;
+    if (!signIn.hidden) available = false;
+    setStatus(ai?.learningAIErrorHint(error) || 'Không kiểm tra được kết nối gia sư.', 'error');
+    refreshControls();
+  }
+
+  async function checkAvailability() {
+    if (disposed || checkingAvailability || session || textChatBusy) return;
+    checkingAvailability = true;
+    signIn.hidden = retry.hidden = true;
+    setStatus('Đang kiểm tra kết nối…', 'connecting');
+    refreshControls();
+    let ai;
+    try {
+      ai = await learningAI;
+      const result = await ai.requestTutorStatus(availabilityRequest.signal);
+      if (disposed) return;
+      available = result?.configured === true && result.live === true;
+      if (!result?.configured) {
+        showAIError({ code: 'gemini_not_configured' }, ai);
+      } else {
+        retry.hidden = available;
+        setStatus(available ? 'Sẵn sàng nói hoặc nhắn tin với gia sư' : 'Bạn có thể nhắn tin với gia sư. Giọng nói hiện chưa khả dụng.', 'ready');
+      }
+    } catch (error) {
+      if (!disposed) {
+        available = false;
+        showAIError(error, ai);
+      }
+    } finally {
+      checkingAvailability = false;
+      if (!disposed) refreshControls();
+    }
+  }
+
+  function resetConversation() {
+    expressionHelp?.reset();
+    textChatHistory.length = 0;
+    lines.replaceChildren();
+    empty.hidden = false;
+  }
+
   function stop(message, state = '') {
     const ending = session;
     session = undefined;
     if (ending) {
       expressionHelp?.reset();
       for (const speech of ending.speechTurns) {
-        if (!speech.line.textContent) speech.line.parentElement.remove();
+        if (!speech.line.textContent) speech.line.parentElement?.remove();
       }
       empty.hidden = Boolean(lines.querySelector('.live-line:not([hidden])'));
       releaseSession(ending);
@@ -317,7 +375,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     current.speechTurns.push(speech);
     if (current.speechTurns.length > 12) {
       const oldest = current.speechTurns.shift();
-      if (!oldest.line.textContent) oldest.line.parentElement.remove();
+      if (!oldest.line.textContent) oldest.line.parentElement?.remove();
     }
     return speech;
   }
@@ -401,8 +459,9 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     if (message.setupComplete && !current.ready) {
       clearTimeout(current.connectionTimeout);
       current.ready = true;
+      resetConversation();
       refreshControls();
-      sendMessage(current, { clientContent: { turns: [{ role: 'user', parts: [{ text: 'Please greet me briefly in English and ask the first question in this conversation practice.' }] }], turnComplete: true } });
+      sendMessage(current, { realtimeInput: { text: 'Please greet me briefly in English and ask the first question in this conversation practice.' } });
     }
     if (message.goAway) {
       current.goingAway = true;
@@ -435,7 +494,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   }
 
   async function begin() {
-    if (session || disposed || !available) return;
+    if (session || disposed || start.disabled) return;
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext || !window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia || !window.WebSocket) {
       setStatus('Thiết bị hoặc trình duyệt này chưa hỗ trợ trò chuyện bằng micrô.', 'error');
@@ -447,8 +506,10 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       update: () => { if (session === current) refreshControls(); }
     };
     session = current;
+    retry.hidden = true;
     refreshControls();
     setStatus('Đang mở micrô…', 'connecting');
+    let ai;
     try {
       current.context = new AudioContext({ latencyHint: 'interactive' });
       await current.context.resume();
@@ -486,25 +547,15 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       };
       current.connectionTimeout = setTimeout(() => {
         if (session === current && !current.ready) stop('Kết nối gia sư mất quá nhiều thời gian. Bạn có thể thử lại.', 'error');
-      }, 24000);
-      const response = await fetch(api('live-token'), {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: current.request.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ level: level.value, scenario: scenario.value || undefined })
-      });
-      if (!response.ok) {
-        if (session === current) {
-          const detail = await response.json().catch(() => ({}));
-          const reason = detail?.error?.message;
-          stop(response.status === 429
-            ? 'Gemini đang giới hạn lượt sử dụng. Bạn có thể thử lại sau.'
-            : (typeof reason === 'string' && reason.length < 240 ? reason : 'Gemini chưa cấp quyền mở phiên nói. Bạn có thể thử nhắn tin.'), 'error');
-        }
-        return;
-      }
-      const grant = await response.json();
+      }, 32_000);
+      ai = await learningAI;
+      const grant = await ai.requestTutorToken({
+        level: level.value, scenario: scenario.value || undefined,
+      }, current.request.signal);
       if (session !== current) return;
-      if (typeof grant.token !== 'string' || !grant.token || typeof grant.model !== 'string' || !grant.model) throw new Error('Token response was incomplete');
+      if (typeof grant?.token !== 'string' || !grant.token || typeof grant.model !== 'string' || !grant.model) {
+        throw Object.assign(new Error('Token response was incomplete'), { code: 'invalid_live_token' });
+      }
       const expiresIn = Date.parse(grant.expiresAt) - Date.now();
       if (Number.isFinite(expiresIn)) {
         if (expiresIn <= 0) throw new Error('Token has expired');
@@ -532,14 +583,21 @@ export function renderLiveTutor(container, { openGuided } = {}) {
             : 'Phiên đã đóng. Bạn có thể bắt đầu phiên mới.', event.wasClean ? '' : 'error');
         }
       };
-      lines.replaceChildren();
-      empty.hidden = false;
     } catch (error) {
-      if (session === current) stop(microphoneError(error), 'error');
+      if (session !== current) return;
+      if (error?.code) {
+        stop();
+        showAIError(error, ai);
+      } else {
+        stop(microphoneError(error), 'error');
+      }
     }
   }
 
   start.addEventListener('click', begin);
+  retry.addEventListener('click', checkAvailability);
+  level.addEventListener('change', resetConversation);
+  scenario.addEventListener('change', resetConversation);
   end.addEventListener('click', () => {
     const current = session;
     if (!current?.ready || !current.sentAudio) {
@@ -567,7 +625,8 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   // Keep the composer UI out of the AudioWorklet module scope.
   const expressionHelpReady = import('./expression-help.js').then(({ mountExpressionHelp }) => {
     if (!disposed) expressionHelp = mountExpressionHelp({
-      input, context: expressionContext, signal: availabilityRequest.signal, canUse: () => canSendText(),
+      input, context: expressionContext, signal: availabilityRequest.signal,
+      canUse: () => !disposed && !checkingAvailability && !textChatBusy && (!session || canSendText()),
     });
   }).catch(() => {});
 
@@ -576,41 +635,31 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     const current = session;
     const draft = input.value;
     const text = draft.trim();
-    if (!text) return;
-    // Text chat works even without a microphone or a Live voice session.
-    // The server is still responsible for authentication and Gemini access.
+    if (!text || disposed || checkingAvailability || textChatBusy) return;
     if (!current) {
-      if (textChatBusy) return;
       textChatBusy = true;
-      const submit = form.querySelector('[type="submit"]');
-      submit.disabled = true;
+      refreshControls();
       setStatus('Gia sư đang suy nghĩ…', 'connecting');
+      const context = { level: level.value, scenario: scenario.value || undefined, text, history: textChatHistory.slice(-12) };
+      let ai;
       try {
-        const response = await fetch(api('chat'), {
-          method: 'POST', credentials: 'same-origin', cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' },
-          signal: availabilityRequest.signal,
-          body: JSON.stringify({ level: level.value, scenario: scenario.value || undefined,
-            text, history: textChatHistory.slice(-12) }),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok || typeof result.reply !== 'string' || !result.reply.trim()) {
-          throw new Error(result?.error?.message || 'Gia sư chưa phản hồi. Hãy kiểm tra kết nối API.');
-        }
-        if (disposed) return;
+        ai = await learningAI;
+        const reply = await ai.chatWithTutor(context, availabilityRequest.signal);
+    if (disposed) return;
         showLine(newLine('learner'), text);
-        showLine(newLine('tutor'), result.reply);
-        textChatHistory.push({ role: 'user', text }, { role: 'model', text: result.reply.slice(0, 500) });
+        const tutorLine = newLine('tutor');
+        showLine(tutorLine, reply);
+        tutorLine.parentElement.setAttribute('data-live-final', '');
+        textChatHistory.push({ role: 'user', text }, { role: 'model', text: reply.slice(0, 500) });
         if (textChatHistory.length > 12) textChatHistory.splice(0, textChatHistory.length - 12);
-        input.value = '';
+        if (input.value === draft) input.value = '';
+        signIn.hidden = true;
         setStatus('Đã kết nối gia sư qua tin nhắn', 'ready');
       } catch (error) {
-        if (!disposed && !availabilityRequest.signal.aborted) {
-          setStatus(error?.message || 'Không thể chat với gia sư lúc này.', 'error');
-        }
+        if (!disposed) showAIError(error, ai);
       } finally {
         textChatBusy = false;
-        submit.disabled = false;
+        if (!disposed) refreshControls();
       }
       return;
     }
@@ -621,7 +670,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       if (!canSendText(current) || input.value !== draft) return;
       if (await expressionHelp?.intercept()) return;
       if (!canSendText(current) || input.value !== draft) return;
-      if (sendMessage(current, { clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } })) {
+      if (sendMessage(current, { realtimeInput: { text } })) {
         showLine(newLine('learner'), text);
         input.value = '';
       }
@@ -632,17 +681,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
 
   const handlePageHide = () => stop('Phiên đã kết thúc.');
   window.addEventListener('pagehide', handlePageHide);
-  fetch(api('status'), { credentials: 'same-origin', cache: 'no-store', signal: availabilityRequest.signal })
-    .then(response => response.ok ? response.json() : {})
-    .then(result => {
-      if (disposed) return;
-      available = result?.configured === true && result?.live === true;
-      setStatus(available ? 'Sẵn sàng nói hoặc nhắn tin với gia sư' : 'Giọng nói chưa khả dụng. Bạn vẫn có thể thử nhắn tin với gia sư bên dưới.', available ? 'ready' : 'unavailable');
-      refreshControls();
-    })
-    .catch(() => {
-      if (!disposed) setStatus('Không kiểm tra được kết nối gia sư. Bạn có thể luyện nói theo tình huống.', 'unavailable');
-    });
+  checkAvailability();
 
   return () => {
     disposed = true;

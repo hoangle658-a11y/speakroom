@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { handleGeminiLearning } from '../server/gemini-learning.mjs';
@@ -115,18 +116,84 @@ test('text tutor provides a reply without opening microphone', async () => {
   });
 });
 
+test('full-length Vietnamese text history fits the request limit', async () => {
+  const text = 'ễ'.repeat(500);
+  const history = Array.from({ length: 12 }, (_, index) => ({
+    role: index % 2 ? 'model' : 'user',
+    text,
+  }));
+  await withFakeGemini({ candidates: [{ finishReason: 'STOP', content: {
+    parts: [{ text: 'What would you like to practise?' }] } }] }, async (requests) => {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
+      { level: 'beginner', text, history }), env);
+    assert.equal(response.status, 200);
+    assert.equal(JSON.parse(requests[0].options.body).contents.length, 13);
+  });
+});
+
+test('malformed and truncated Gemini text replies return a controlled error', async () => {
+  for (const candidate of [
+    { finishReason: 'STOP', content: { parts: {} } },
+    { finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'A partial reply' }] } },
+  ]) {
+    await withFakeGemini({ candidates: [candidate] }, async () => {
+      const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
+        { level: 'beginner', text: 'Hello', history: [] }), env);
+      assert.equal(response.status, 502);
+      assert.equal((await response.json()).error.code, 'invalid_provider_response');
+    });
+  }
+});
+
+test('authenticated sign-in returns to the tutor without calling Gemini', async () => {
+  await withFakeGemini({}, async (requests) => {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/sign-in', 'GET'), env);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('Location'), '/#tutor');
+    assert.equal(requests.length, 0);
+  });
+});
+
+test('Cloudflare Access verifies a signed session and rejects the wrong audience', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const issuer = 'https://speakroom-fixture.cloudflareaccess.com';
+  const accessEnv = {
+    ...env, SPEAKROOM_AUTH_MODE: 'access', SPEAKROOM_ACCESS_TEAM_DOMAIN: issuer, SPEAKROOM_ACCESS_AUD: 'tutor-fixture',
+  };
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const header = encode({ alg: 'RS256', kid: 'fixture' });
+  const request = aud => {
+    const claims = encode({ iss: issuer, aud: [aud], exp: Math.floor(Date.now() / 1000) + 60 });
+    const message = header + '.' + claims;
+    const signature = sign('sha256', Buffer.from(message), privateKey).toString('base64url');
+    return new Request(origin + '/api/speakroom-ai/status', { headers: {
+      'Cf-Access-Jwt-Assertion': message + '.' + signature,
+    } });
+  };
+  const jwk = { ...publicKey.export({ format: 'jwk' }), alg: 'RS256', kid: 'fixture' };
+  await withFakeGemini({ keys: [jwk] }, async (requests) => {
+    const accepted = await handleGeminiLearning(request('tutor-fixture'), accessEnv);
+    assert.equal(accepted.status, 200);
+    assert.equal((await accepted.json()).chat, true);
+    const denied = await handleGeminiLearning(request('other-application'), accessEnv);
+    assert.equal(denied.status, 401);
+    assert.equal((await denied.json()).error.code, 'access_sign_in_required');
+    assert.deepEqual(requests.map(call => call.url), [issuer + '/cdn-cgi/access/certs']);
+  });
+});
+
 test('client never uses local regex match to bypass strict AI grading', () => {
   const source = readFileSync(new URL('../dist/practice.js', import.meta.url), 'utf8');
-  assert.match(source, /if \(!feedback\.aside\) \{/);
+  assert.match(source, /if \(!aside\) \{/);
   assert.match(source, /gradingMode: 'guided_speaking'/);
   assert.match(source, /if \(!feedback\.matched\) \{/);
-  assert.doesNotMatch(source, /knownAnswer = examples\(turn\)/);
+  assert.doesNotMatch(source, /turn\.matches/);
 });
 
 test('tutor text input is available independently of the voice session', () => {
   const source = readFileSync(new URL('../dist/live-tutor.js', import.meta.url), 'utf8');
   assert.match(source, /<form data-live-form class="live-text">/);
-  assert.match(source, /fetch\(api\('chat'\)/);
+  assert.match(source, /if \(!current\) \{[\s\S]+?await ai\.chatWithTutor\(/);
 });
 
 test('worker deployment actually routes API through Worker script', () => {
@@ -135,7 +202,7 @@ test('worker deployment actually routes API through Worker script', () => {
   assert.ok(config.assets.run_worker_first.includes('/api/speakroom-ai/*'));
 });
 
-test('Live ephemeral token uses v1beta and locks Gemini Live model', async () => {
+test('Live ephemeral token uses the v1beta REST setup schema', async () => {
   const original = globalThis.fetch;
   let call;
   globalThis.fetch = async (url, options) => {
@@ -149,8 +216,14 @@ test('Live ephemeral token uses v1beta and locks Gemini Live model', async () =>
     assert.equal((await response.json()).model, 'gemini-3.8-live');
     assert.match(call.url, /\/v1beta\/auth_tokens$/);
     assert.equal(call.body.uses, 1);
-    assert.equal(call.body.liveConnectConstraints.model, 'models/gemini-3.8-live');
-    assert.deepEqual(call.body.liveConnectConstraints.config.responseModalities, ['AUDIO']);
+    const { bidiGenerateContentSetup } = call.body;
+    assert.equal(bidiGenerateContentSetup.model, 'models/gemini-3.8-live');
+    assert.deepEqual(bidiGenerateContentSetup.generationConfig.responseModalities, ['AUDIO']);
+    assert.equal(bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
+    assert.deepEqual(bidiGenerateContentSetup.inputAudioTranscription, {});
+    assert.deepEqual(bidiGenerateContentSetup.outputAudioTranscription, {});
+    assert.ok(bidiGenerateContentSetup.systemInstruction.parts[0].text);
+    assert.equal(call.body.liveConnectConstraints, undefined);
   } finally { globalThis.fetch = original; }
 });
 

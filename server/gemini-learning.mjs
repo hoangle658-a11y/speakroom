@@ -11,6 +11,8 @@ const labels = new Map([
 const severityValues = ['none', 'minor', 'major'];
 const textLimits = { corrected: 800, natural: 800, explanationVi: 1000, reaction: 280 };
 const requestByteLimit = 8_192;
+// Up to 13 messages of 500 UTF-16 code units, plus JSON escaping and context.
+const chatRequestByteLimit = 48 * 1024;
 const guidedSpeakingMode = 'guided_speaking';
 const issueCategories = ['grammar', 'vocabulary', 'structure', 'context'];
 const issueLimit = 6;
@@ -125,6 +127,7 @@ function evaluationInstructions(guidedSpeaking) {
 
 const routes = new Map([
   ['/api/speakroom-ai/status', 'GET'],
+  ['/api/speakroom-ai/sign-in', 'GET'],
   ['/api/speakroom-ai/evaluate', 'POST'],
   ['/api/speakroom-ai/express', 'POST'],
   ['/api/speakroom-ai/live-token', 'POST'],
@@ -151,9 +154,9 @@ function cleanText(value, maxLength) {
   return value.trim();
 }
 
-async function readJson(request) {
+async function readJson(request, byteLimit = requestByteLimit) {
   if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
-      || Number(request.headers.get('Content-Length')) > requestByteLimit || !request.body) return null;
+      || Number(request.headers.get('Content-Length')) > byteLimit || !request.body) return null;
   const reader = request.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let size = 0;
@@ -163,7 +166,7 @@ async function readJson(request) {
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.byteLength;
-      if (size > requestByteLimit) {
+      if (size > byteLimit) {
         await reader.cancel();
         return null;
       }
@@ -264,13 +267,15 @@ async function generateStructured(key, instructions, input, schema) {
     },
   });
   if (failure) return { failure };
-  const candidate = data?.candidates?.[0];
-  if ((!candidate?.finishReason || candidate.finishReason === 'STOP') && Array.isArray(candidate?.content?.parts)) {
-    const text = candidate.content.parts.filter(part => !part?.thought && typeof part?.text === 'string')
-      .map(part => part.text).join('');
-    try { return { value: JSON.parse(text) }; } catch {}
-  }
+  try { return { value: JSON.parse(candidateText(data)) }; } catch {}
   return {};
+}
+
+function candidateText(data) {
+  const candidate = data?.candidates?.[0];
+  if ((candidate?.finishReason && candidate.finishReason !== 'STOP') || !Array.isArray(candidate?.content?.parts)) return '';
+  return candidate.content.parts.filter(part => !part?.thought && typeof part?.text === 'string')
+    .map(part => part.text).join('').trim();
 }
 
 function validateIssues(issues, severity) {
@@ -419,15 +424,15 @@ async function liveToken(key, context) {
     uses: 1,
     expireTime: expiresAt,
     newSessionExpireTime: newSessionExpiresAt,
-    liveConnectConstraints: {
+    bidiGenerateContentSetup: {
       model: 'models/' + liveModel,
-      config: {
+      generationConfig: {
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
-        systemInstruction: { parts: [{ text: liveInstructions(context) }] },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
       },
+      systemInstruction: { parts: [{ text: liveInstructions(context) }] },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
     },
   }, 'v1beta');
   if (failure) return failure;
@@ -458,13 +463,15 @@ async function verifyCloudflareAccess(request, env) {
         typeof claims.exp !== 'number' || claims.exp <= now ||
         (typeof claims.nbf === 'number' && claims.nbf > now) ||
         (typeof claims.iat === 'number' && claims.iat > now + 60)) return false;
-    const certs = await fetch(issuer + '/cdn-cgi/access/certs', { signal: AbortSignal.timeout(5000) });
+    const certs = await fetch(issuer + '/cdn-cgi/access/certs', {
+      redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
     if (!certs.ok) return false;
     const jwks = await certs.json();
     const jwk = jwks.keys?.find(k => k.kid === header.kid && k.kty === 'RSA' && (!k.alg || k.alg === 'RS256'));
     if (!jwk) return false;
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, decode(parts[2]),
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, decode(parts[2]),
       new TextEncoder().encode(parts[0] + '.' + parts[1]));
   } catch { return false; }
 }
@@ -484,11 +491,10 @@ async function tutorChat(key, payload, context) {
   const { failure, data } = await postGemini(`/models/${evaluationModel}:generateContent`, key, {
     systemInstruction: { parts: [{ text: liveInstructions(context) }] },
     contents: [...history, { role: 'user', parts: [{ text: message }] }],
-    generationConfig: { maxOutputTokens: 600, thinkingConfig: { thinkingLevel: 'LOW' } },
+    generationConfig: { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'LOW' } },
   });
   if (failure) return failure;
-  const text = data?.candidates?.[0]?.content?.parts?.filter(part => typeof part?.text === 'string' && !part.thought)
-    .map(part => part.text).join('').trim();
+  const text = candidateText(data);
   return text ? json({ reply: text.slice(0, 1500) }) : error(502, 'invalid_provider_response', 'Gia sư chưa trả về nội dung trò chuyện.');
 }
 
@@ -497,6 +503,11 @@ export async function handleGeminiLearning(request, env = {}) {
   const method = routes.get(pathname);
   if (!method) return null;
   if (request.method !== method) return error(405, 'method_not_allowed', 'Phương thức này không được hỗ trợ.', { Allow: method });
+  const requestOrigin = request.headers.get('Origin');
+  if ((requestOrigin && requestOrigin !== origin) || (method === 'POST' && !requestOrigin)
+      || (request.headers.get('Sec-Fetch-Site') === 'cross-site' && !pathname.endsWith('/sign-in'))) {
+    return error(403, 'origin_denied', 'Hãy mở tính năng này trực tiếp từ Speakroom.');
+  }
 
   // Sites identity is only trusted in an explicitly configured Sites deployment.
   // On Cloudflare, require a cryptographically verified Access JWT.
@@ -506,30 +517,30 @@ export async function handleGeminiLearning(request, env = {}) {
     }
   } else if (env.SPEAKROOM_AUTH_MODE === 'access') {
     if (!(await verifyCloudflareAccess(request, env))) {
-      return error(401, 'sign_in_required', 'Hãy đăng nhập bằng Cloudflare Access để sử dụng gia sư.');
+      return error(401, 'access_sign_in_required', 'Hãy đăng nhập bằng Cloudflare Access để sử dụng gia sư.');
     }
   } else {
     return error(503, 'auth_not_configured', 'Chưa thiết lập xác thực an toàn cho AI trên hosting này.');
   }
-  const requestOrigin = request.headers.get('Origin');
-  if ((requestOrigin && requestOrigin !== origin) || (method === 'POST' && !requestOrigin)
-      || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
-    return error(403, 'origin_denied', 'Hãy mở tính năng này trực tiếp từ Speakroom.');
+  if (pathname.endsWith('/sign-in')) {
+    return new Response(null, { status: 303, headers: { Location: '/#tutor', 'Cache-Control': 'private, no-store' } });
   }
 
   const key = typeof env.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
   const configured = Boolean(key && env.GEMINI_FREE_TIER_CONFIRMED === 'true');
   if (pathname.endsWith('/status')) return json({
-    configured, evaluation: configured, live: configured, evaluationModel, liveModel,
+    configured, evaluation: configured, chat: configured, live: configured, evaluationModel, liveModel,
   });
   if (!configured) return error(503, 'gemini_not_configured', 'Speakroom chưa kết nối với dự án Gemini miễn phí.');
 
-  const payload = await readJson(request);
+  const isChat = pathname.endsWith('/chat');
+  const payload = await readJson(request, isChat ? chatRequestByteLimit : requestByteLimit);
+  if (!payload) return error(400, 'invalid_request', 'Yêu cầu chưa đúng định dạng hoặc quá dài.');
   if (pathname.endsWith('/express')) return express(key, payload);
   const context = readContext(payload);
   if (!context) return error(400, 'invalid_request', 'Yêu cầu chưa đúng định dạng hoặc thiếu trình độ.');
   if (pathname.endsWith('/evaluate')) return evaluate(key, payload, context);
-  if (pathname.endsWith('/chat')) return tutorChat(key, payload, context);
+  if (isChat) return tutorChat(key, payload, context);
   return liveToken(key, context);
 }
 

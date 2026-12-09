@@ -23,6 +23,7 @@
 .live-actions [data-live-start]:not(:disabled):hover { background: #efffbe; }
 .live-actions [data-live-start]:disabled { opacity: .48; cursor: default; }
 .live-actions [data-live-mute] { background: #305343; color: #f2f7ea; border-color: #53715c; }
+.live-actions [data-live-retry] { background: #305343; color: #f2f7ea; border-color: #53715c; }
 .live-actions [data-live-mute]:hover { background: #42684e; }
 .live-actions [data-live-end] { background: #f4e5df; color: #6b372e; }
 .live-actions [data-live-end]:hover { background: #ffe9de; }

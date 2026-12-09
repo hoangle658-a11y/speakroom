@@ -56,40 +56,13 @@ export const openPractice = (() => {
     return text.normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim();
   }
 
-  function feedbackFor(response, turn, turnIndex, followup) {
-    const normalized = response.normalize('NFKC').replace(/[‘’]/g, "'");
-    if (/^(?:(?:pardon(?: me)?|sorry)[,. ]*)?(?:(?:could|can|would) you )?(?:say (?:that|it) again|repeat(?: that| the question)?|come again|one more time)(?:,? please)?[.!?]*$/i.test(normalized)
-        || /^(?:pardon(?: me)?|what)[!?]$/i.test(normalized)) {
-      return { aside: true, repeat: true, en: 'Sure, let me say that again.', vi: 'Được chứ, để mình nhắc lại nhé.' };
+  function practiceAside(response, turn) {
+    if (/^(?:(?:pardon(?: me)?|sorry)[,. ]*)?(?:(?:could|can|would) you )?(?:say (?:that|it) again|repeat(?: that| the question)?|come again|one more time)(?:,? please)?[.!?]*$/i.test(response)
+        || /^(?:pardon(?: me)?|what)[!?]$/i.test(response)) {
+      const answer = normalizeReply(response);
+      if (examples(turn).some(example => normalizeReply(example.en) === answer)) return;
+      return { repeat: true, en: 'Sure, let me say that again.', vi: 'Được chứ, để mình nhắc lại nhé.' };
     }
-    const variant = turn.reactions?.find(({ match }) => match.test(normalized));
-    const matched = Boolean(variant || followup) || turn.matches.some(pattern => pattern.test(normalized)) ||
-      examples(turn).some(example => normalizeReply(example.en) === normalizeReply(normalized));
-    if (matched) {
-      return {
-        matched,
-        en: followup?.en || variant?.en || turn.react || 'Got it! Thanks for telling me.',
-        vi: followup?.vi || variant?.vi || turn.reactVi || 'Mình hiểu rồi! Cảm ơn bạn đã chia sẻ.',
-      };
-    }
-    if (/^(?:thanks(?: a lot| so much)?|thank you(?:(?: so| very) much)?)\b[.! ]*$/i.test(normalized)) {
-      return { aside: true, en: 'Anytime! Shall we give that question a go?', vi: 'Có gì đâu! Mình thử trả lời câu hỏi đó nhé?' };
-    }
-    if (/^(?:hi|hello|hey)(?: there)?[.! ]*$/i.test(normalized)) {
-      return { aside: true, en: 'Hey there! Want to try that question?', vi: 'Chào bạn! Mình thử trả lời câu hỏi đó nhé?' };
-    }
-    const reactions = [
-      ['Well, that was a plot twist! Want to try that question again?', 'Ồ, bất ngờ ghê! Bạn thử trả lời câu hỏi đó lần nữa nhé?'],
-      ["I might've missed what you meant. Can you put it another way?", 'Có lẽ mình chưa hiểu ý bạn. Bạn thử nói theo cách khác nhé?'],
-      ["Hang on, I think we took a little detour! Let's try that one again.", 'Khoan, hình như mình đi chệch đề một chút rồi! Thử lại câu đó nhé.'],
-    ];
-    const [en, vi] = reactions[turnIndex % reactions.length];
-    return {
-      matched,
-      en,
-      vi,
-      hint: turn.hint,
-    };
   }
 
   function open(lesson, onComplete, options = {}) {
@@ -739,7 +712,6 @@ export const openPractice = (() => {
             </div>
           </div>
         </div>
-        ${feedback.fallbackHint ? `<p class="spr-start">${escapeHtml(feedback.fallbackHint)} Câu của bạn khớp với câu mẫu.</p>` : ''}
         ${grade ? `<details class="spr-ai-result" ${grade.accepted ? '' : 'open'}>
           <summary>${grade.accepted ? 'Phản hồi AI' : 'Sửa câu trước khi đi tiếp'} · ${grade.total}/100</summary>
           <p>Ý và ngữ cảnh ${grade.scores.context}/40 · Ngữ pháp ${grade.scores.grammar}/25 · Từ vựng ${grade.scores.vocabulary}/20 · Tự nhiên ${grade.scores.natural}/15</p>
@@ -798,11 +770,9 @@ export const openPractice = (() => {
       const turn = turns[currentIndex];
       const normalized = response.normalize('NFKC').replace(/[‘’]/g, "'");
       const followup = !voiceMode && turn.followups?.find(({ when }) => when.test(normalized));
-      let feedback = feedbackFor(response, turn, currentIndex + attempts[currentIndex], followup);
-      // Every scored reply, including typed chat and scripted speaking, must
-      // pass the strict AI grammar/context check. Regex matches are never proof
-      // that the English is correct, and an AI outage must not advance the lesson.
-      if (!feedback.aside) {
+      const aside = practiceAside(normalized, turn);
+      let feedback = aside;
+      if (!aside) {
         evaluating = true;
         send.disabled = true;
         input.readOnly = true;
@@ -812,8 +782,7 @@ export const openPractice = (() => {
           const ai = await gradeOpenAnswer({ prompt: turn.prompt, answer: response, level: lesson.level,
             scenario: lesson.intro, reference: turn.answer, gradingMode: 'guided_speaking', signal: controller.signal });
           feedback = {
-            ai, matched: ai.accepted, en: ai.reaction,
-            vi: ai.explanationVi, hint: ai.accepted ? '' : turn.hint,
+            ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint,
           };
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -833,7 +802,7 @@ export const openPractice = (() => {
       }
       const reply = { text: response, feedback };
       const listen = showFeedback(feed.lastElementChild, reply);
-      if (feedback.aside) {
+      if (aside) {
         setDraft(input, '');
         if (voiceMode) speak(reactionAudio.get(listen), listen);
         else input.focus({ preventScroll: true });
