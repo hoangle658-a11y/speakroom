@@ -92,16 +92,16 @@ test('AI provider failure cannot be mistaken for passing', async () => {
   } finally { globalThis.fetch = original; }
 });
 
-test('text generation retries one transient Gemini server failure', async () => {
+test('text generation uses the compatible fallback model once on a transient server failure', async () => {
   const original = globalThis.fetch;
   const answer = 'I from Hanoi';
   const retry = { candidates: [{ finishReason: 'STOP', content: { parts: [{
     text: JSON.stringify(grade(false, 'minor', [{ category: 'grammar', explanationVi: 'Thiếu am.' }], 'I am from Hanoi.', answer)),
   }] } }] };
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls++;
-    return calls === 1
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    return calls.length === 1
       ? Response.json({ error: { message: 'Temporarily unavailable' } }, { status: 503 })
       : Response.json(retry);
   };
@@ -109,7 +109,9 @@ test('text generation retries one transient Gemini server failure', async () => 
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/evaluate', 'POST', task(answer)), env);
     assert.equal(response.status, 200);
     assert.equal((await response.json()).accepted, false);
-    assert.equal(calls, 2);
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /gemini-3\.5-flash-lite:generateContent$/);
+    assert.match(calls[1], /gemini-3\.1-flash-lite:generateContent$/);
   } finally { globalThis.fetch = original; }
 });
 

@@ -1,6 +1,7 @@
 const apiRoot = 'https://generativelanguage.googleapis.com';
 // Stable public IDs, not an unreleased or internal model name.
 const evaluationModel = 'gemini-3.5-flash-lite';
+const fallbackTextModel = 'gemini-3.1-flash-lite';
 const liveModel = 'gemini-3.8-live';
 const scoreLimits = { context: 40, grammar: 25, vocabulary: 20, natural: 15 };
 const labels = new Map([
@@ -250,7 +251,7 @@ async function postGemini(path, key, body, apiVersion = 'v1beta') {
       if (/^\d$/.test(retryAfter) && Number(retryAfter) <= 2) {
         await response.body?.cancel();
         await new Promise(resolve => setTimeout(resolve, Math.max(500, Number(retryAfter) * 1000)));
-        response = await fetch(url, options);
+        response = await fetch(`${apiRoot}/${apiVersion}/models/${fallbackTextModel}:generateContent`, options);
       }
     }
   } catch {
