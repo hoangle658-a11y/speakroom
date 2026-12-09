@@ -80,10 +80,36 @@ test('valid equivalent answer may advance', async () => {
 
 test('AI provider failure cannot be mistaken for passing', async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = async () => Response.json({ error: { message: 'Quota exceeded' } }, { status: 429 });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return Response.json({ error: { message: 'Quota exceeded' } }, { status: 429 });
+  };
   try {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/evaluate', 'POST', task('I from Hanoi')), env);
     assert.equal(response.status, 429);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; }
+});
+
+test('text generation retries one transient Gemini server failure', async () => {
+  const original = globalThis.fetch;
+  const answer = 'I from Hanoi';
+  const retry = { candidates: [{ finishReason: 'STOP', content: { parts: [{
+    text: JSON.stringify(grade(false, 'minor', [{ category: 'grammar', explanationVi: 'Thiếu am.' }], 'I am from Hanoi.', answer)),
+  }] } }] };
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return calls === 1
+      ? Response.json({ error: { message: 'Temporarily unavailable' } }, { status: 503 })
+      : Response.json(retry);
+  };
+  try {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/evaluate', 'POST', task(answer)), env);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).accepted, false);
+    assert.equal(calls, 2);
   } finally { globalThis.fetch = original; }
 });
 

@@ -225,22 +225,34 @@ async function providerError(response) {
   return error(502, 'provider_error', 'Gemini chưa xử lý được yêu cầu này. Hãy thử lại sau.');
 }
 
+const retryableProviderResponses = new Set([500, 502, 503, 504]);
+
 async function postGemini(path, key, body, apiVersion = 'v1beta') {
   const signal = AbortSignal.timeout(18_000);
   const timeout = () => ({ failure: error(504, 'provider_timeout', 'Gemini chưa phản hồi trong thời gian chờ.') });
+  const url = `${apiRoot}/${apiVersion}${path}`;
+  const options = {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': key,
+    },
+    body: JSON.stringify(body),
+    // Keep the API key on the original host.
+    redirect: 'manual',
+    signal,
+  };
   let response;
   try {
-    response = await fetch(`${apiRoot}/${apiVersion}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': key,
-      },
-      body: JSON.stringify(body),
-      // Workers support manual redirects. Keep the API key on the original host.
-      redirect: 'manual',
-      signal,
-    });
+    response = await fetch(url, options);
+    if (path.endsWith(':generateContent') && retryableProviderResponses.has(response.status)) {
+      const retryAfter = response.headers.get('Retry-After') ?? '0';
+      if (/^\d$/.test(retryAfter) && Number(retryAfter) <= 2) {
+        await response.body?.cancel();
+        await new Promise(resolve => setTimeout(resolve, Math.max(500, Number(retryAfter) * 1000)));
+        response = await fetch(url, options);
+      }
+    }
   } catch {
     return signal.aborted ? timeout() : { failure: error(502, 'provider_unreachable', 'Chưa kết nối được với Gemini. Hãy thử lại sau.') };
   }
