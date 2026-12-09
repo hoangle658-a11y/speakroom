@@ -429,7 +429,7 @@ async function liveToken(key, context) {
         outputAudioTranscription: {},
       },
     },
-  }, 'v1alpha');
+  });
   if (failure) return failure;
   const token = cleanText(data?.name, 4096);
   if (!/^auth_tokens\/[^\s\u0000-\u001F\u007F]+$/u.test(token)) {
