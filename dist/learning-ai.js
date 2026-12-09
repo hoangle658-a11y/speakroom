@@ -21,6 +21,7 @@ const errorHints = new Map([
   ['invalid_expression_request', 'Yêu cầu diễn đạt chưa đúng định dạng.'],
   ['sign_in_required', 'Hãy đăng nhập để dùng AI.'],
   ['access_sign_in_required', 'Hãy đăng nhập bằng Cloudflare Access để dùng AI.'],
+  ['access_unavailable', 'Speakroom chưa kết nối được với Cloudflare Access. Bạn có thể thử lại sau.'],
   ['ai_route_missing', 'API AI chưa được triển khai trên địa chỉ Speakroom này.'],
   ['auth_not_configured', 'Speakroom chưa thiết lập lớp xác thực AI an toàn trên Cloudflare.'],
   ['invalid_chat_request', 'Tin nhắn gửi cho gia sư chưa hợp lệ.'],

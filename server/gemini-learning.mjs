@@ -1,6 +1,6 @@
 const apiRoot = 'https://generativelanguage.googleapis.com';
 // Stable public IDs, not an unreleased or internal model name.
-const evaluationModel = 'gemini-3.8-flash';
+const evaluationModel = 'gemini-3.5-flash-lite';
 const liveModel = 'gemini-3.8-live';
 const scoreLimits = { context: 40, grammar: 25, vocabulary: 20, natural: 15 };
 const labels = new Map([
@@ -450,7 +450,8 @@ async function verifyCloudflareAccess(request, env) {
   const issuer = String(env.SPEAKROOM_ACCESS_TEAM_DOMAIN || '').replace(/\/$/, '');
   const audience = String(env.SPEAKROOM_ACCESS_AUD || '');
   if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/i.test(issuer) || !audience) return false;
-  const token = request.headers.get('Cf-Access-Jwt-Assertion') || '';
+  const cookie = request.headers.get('Cookie')?.match(/(?:^|;\s*)CF_Authorization=([^;]+)/)?.[1];
+  const token = request.headers.get('Cf-Access-Jwt-Assertion') || request.headers.get('Cf-Access-Token') || cookie || '';
   const parts = token.split('.');
   if (parts.length !== 3 || token.length > 12000) return false;
   const decode = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
@@ -463,17 +464,27 @@ async function verifyCloudflareAccess(request, env) {
         typeof claims.exp !== 'number' || claims.exp <= now ||
         (typeof claims.nbf === 'number' && claims.nbf > now) ||
         (typeof claims.iat === 'number' && claims.iat > now + 60)) return false;
-    const certs = await fetch(issuer + '/cdn-cgi/access/certs', {
-      redirect: 'error', signal: AbortSignal.timeout(5000),
-    });
-    if (!certs.ok) return false;
-    const jwks = await certs.json();
-    const jwk = jwks.keys?.find(k => k.kid === header.kid && k.kty === 'RSA' && (!k.alg || k.alg === 'RS256'));
+    const keys = await cloudflareAccessKeys(issuer);
+    if (!keys) return null;
+    const jwk = keys.find(k => k.kid === header.kid && k.kty === 'RSA' && (!k.alg || k.alg === 'RS256'));
     if (!jwk) return false;
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
     return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, decode(parts[2]),
       new TextEncoder().encode(parts[0] + '.' + parts[1]));
   } catch { return false; }
+}
+
+async function cloudflareAccessKeys(issuer) {
+  try {
+    const response = await fetch(issuer + '/cdn-cgi/access/certs', {
+      redirect: 'manual', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const { keys } = await response.json();
+    return Array.isArray(keys) ? keys : null;
+  } catch {
+    return null;
+  }
 }
 
 async function tutorChat(key, payload, context) {
@@ -491,7 +502,7 @@ async function tutorChat(key, payload, context) {
   const { failure, data } = await postGemini(`/models/${evaluationModel}:generateContent`, key, {
     systemInstruction: { parts: [{ text: liveInstructions(context) }] },
     contents: [...history, { role: 'user', parts: [{ text: message }] }],
-    generationConfig: { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'LOW' } },
+    generationConfig: { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
   });
   if (failure) return failure;
   const text = candidateText(data);
@@ -516,7 +527,11 @@ export async function handleGeminiLearning(request, env = {}) {
       return error(401, 'sign_in_required', 'Hãy đăng nhập để luyện với Gemini.');
     }
   } else if (env.SPEAKROOM_AUTH_MODE === 'access') {
-    if (!(await verifyCloudflareAccess(request, env))) {
+    const verified = await verifyCloudflareAccess(request, env);
+    if (verified === null) {
+      return error(503, 'access_unavailable', 'Speakroom chưa lấy được khóa xác minh Cloudflare Access. Hãy thử lại sau.');
+    }
+    if (!verified) {
       return error(401, 'access_sign_in_required', 'Hãy đăng nhập bằng Cloudflare Access để sử dụng gia sư.');
     }
   } else {

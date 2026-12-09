@@ -1,6 +1,6 @@
 # Kiến trúc Speakroom
 
-Speakroom là ứng dụng luyện tiếng Anh A1–C1. Giao diện chạy bằng HTML, CSS và JavaScript ES modules trong `dist/`. Các bài học, câu hỏi và phần lớn âm thanh được lưu cùng mã nguồn. API chấm bài và Gia sư AI chạy trên Worker riêng của OpenAI Sites.
+Speakroom là ứng dụng luyện tiếng Anh A1–C1. Giao diện chạy bằng HTML, CSS và JavaScript ES modules trong `dist/`. Các bài học, câu hỏi và phần lớn âm thanh được lưu cùng mã nguồn. API chấm bài và Gia sư AI chạy trên Worker hỗ trợ Cloudflare Access và ChatGPT Sites.
 
 ## Các khu học
 
@@ -44,7 +44,7 @@ Worker trong `server/gemini-learning.mjs` kiểm tra phương thức và nguồn
 | `POST /api/speakroom-ai/chat` | Trả lời bằng chữ và nhận tối đa 12 tin trước đó để giữ ngữ cảnh |
 | `POST /api/speakroom-ai/live-token` | Cấp mã dùng một lần để trình duyệt mở Gemini Live. Worker giữ khóa API dài hạn |
 
-Biến môi trường `GEMINI_API_KEY` và `GEMINI_FREE_TIER_CONFIRMED` được quản lý ở môi trường chạy. Mã chọn `gemini-3.8-flash` cho chấm bài, gợi ý và chat chữ, cùng `gemini-3.8-live` cho hội thoại bằng giọng nói. Tuyến trạng thái báo cấu hình của Worker. Dùng một lượt chấm, một tin nhắn và một phiên thoại thật để xác nhận từng đường gọi Gemini.
+Biến môi trường `GEMINI_API_KEY` và `GEMINI_FREE_TIER_CONFIRMED` được quản lý ở môi trường chạy. Mã chọn `gemini-3.5-flash-lite` cho chấm bài, gợi ý và chat chữ, cùng `gemini-3.8-live` cho hội thoại bằng giọng nói. Tuyến trạng thái báo cấu hình của Worker. Dùng một lượt chấm, một tin nhắn và một phiên thoại thật để xác nhận từng đường gọi Gemini.
 
 ## Tiến độ và dữ liệu học
 

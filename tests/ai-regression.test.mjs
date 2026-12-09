@@ -162,23 +162,35 @@ test('Cloudflare Access verifies a signed session and rejects the wrong audience
   };
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   const header = encode({ alg: 'RS256', kid: 'fixture' });
-  const request = aud => {
+  const request = (aud, source = 'assertion') => {
     const claims = encode({ iss: issuer, aud: [aud], exp: Math.floor(Date.now() / 1000) + 60 });
     const message = header + '.' + claims;
     const signature = sign('sha256', Buffer.from(message), privateKey).toString('base64url');
-    return new Request(origin + '/api/speakroom-ai/status', { headers: {
-      'Cf-Access-Jwt-Assertion': message + '.' + signature,
-    } });
+    const token = message + '.' + signature;
+    const headers = {
+      assertion: { 'Cf-Access-Jwt-Assertion': token },
+      cli: { 'Cf-Access-Token': token },
+      browser: { Cookie: 'example=1; CF_Authorization=' + token },
+    };
+    return new Request(origin + '/api/speakroom-ai/status', { headers: headers[source] });
   };
   const jwk = { ...publicKey.export({ format: 'jwk' }), alg: 'RS256', kid: 'fixture' };
   await withFakeGemini({ keys: [jwk] }, async (requests) => {
-    const accepted = await handleGeminiLearning(request('tutor-fixture'), accessEnv);
-    assert.equal(accepted.status, 200);
-    assert.equal((await accepted.json()).chat, true);
-    const denied = await handleGeminiLearning(request('other-application'), accessEnv);
+    for (const source of ['assertion', 'cli', 'browser']) {
+      const accepted = await handleGeminiLearning(request('tutor-fixture', source), accessEnv);
+      assert.equal(accepted.status, 200);
+      assert.equal((await accepted.json()).chat, true);
+    }
+    const denied = await handleGeminiLearning(request('other-application', 'browser'), accessEnv);
     assert.equal(denied.status, 401);
     assert.equal((await denied.json()).error.code, 'access_sign_in_required');
-    assert.deepEqual(requests.map(call => call.url), [issuer + '/cdn-cgi/access/certs']);
+    assert.deepEqual(requests.map(call => call.url), Array(3).fill(issuer + '/cdn-cgi/access/certs'));
+    assert.ok(requests.every(call => call.options.redirect === 'manual'));
+  });
+  await withFakeGemini({}, async () => {
+    const unavailable = await handleGeminiLearning(request('tutor-fixture'), accessEnv);
+    assert.equal(unavailable.status, 503);
+    assert.equal((await unavailable.json()).error.code, 'access_unavailable');
   });
 });
 
