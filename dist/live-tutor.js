@@ -135,6 +135,7 @@ function releaseSession(session) {
   }
   session.stream?.getTracks().forEach(track => track.stop());
   session.source?.disconnect();
+  session.silentOutput?.disconnect();
   if (session.capture) {
     session.capture.onprocessorerror = null;
     session.capture.port.onmessage = null;
@@ -401,7 +402,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       clearTimeout(current.connectionTimeout);
       current.ready = true;
       refreshControls();
-      sendMessage(current, { realtimeInput: { text: 'Please greet me briefly in English and ask the first question in this conversation practice.' } });
+      sendMessage(current, { clientContent: { turns: [{ role: 'user', parts: [{ text: 'Please greet me briefly in English and ask the first question in this conversation practice.' }] }], turnComplete: true } });
     }
     if (message.goAway) {
       current.goingAway = true;
@@ -468,7 +469,11 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       if (session !== current) return;
       current.capture = new AudioWorkletNode(current.context, CAPTURE_PROCESSOR, { channelCount: 1, outputChannelCount: [1] });
       current.source = current.context.createMediaStreamSource(stream);
-      current.source.connect(current.capture).connect(current.context.destination);
+      // Keep the processor connected without replaying microphone audio to speakers.
+      current.silentOutput = current.context.createGain();
+      current.silentOutput.gain.value = 0;
+      current.source.connect(current.capture);
+      current.capture.connect(current.silentOutput).connect(current.context.destination);
       current.capture.onprocessorerror = () => {
         if (session === current) stop('Luồng micrô bị gián đoạn. Bạn có thể bắt đầu lại.', 'error');
       };
@@ -616,7 +621,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       if (!canSendText(current) || input.value !== draft) return;
       if (await expressionHelp?.intercept()) return;
       if (!canSendText(current) || input.value !== draft) return;
-      if (sendMessage(current, { realtimeInput: { text } })) {
+      if (sendMessage(current, { clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } })) {
         showLine(newLine('learner'), text);
         input.value = '';
       }
