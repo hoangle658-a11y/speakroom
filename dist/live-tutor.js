@@ -146,10 +146,10 @@ function releaseSession(session) {
 }
 
 function microphoneError(error) {
-  if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
     return 'Trình duyệt chưa cấp quyền micrô. Hãy cho phép micrô rồi thử lại.';
   }
-  if (error.name === 'NotFoundError' || error.name === 'NotReadableError') {
+  if (error?.name === 'NotFoundError' || error?.name === 'NotReadableError') {
     return 'Không mở được micrô. Hãy kiểm tra thiết bị đầu vào rồi thử lại.';
   }
   return 'Không bắt đầu được phiên. Bạn có thể thử lại hoặc mở bài luyện nói theo tình huống.';
@@ -394,7 +394,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       return;
     }
     if (message.error) {
-      stop('Không thể kết nối với gia sư lúc này. Bạn có thể thử lại.', 'error');
+      stop('Gia sư từ chối phiên Live. Kiểm tra quyền model, token hoặc hạn mức rồi thử lại.', 'error');
       return;
     }
     if (message.setupComplete && !current.ready) {
@@ -461,7 +461,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       }
       current.stream = stream;
       stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
-        if (session === current) stop('Micrô đã ngắt kết nối. Bạn có thể bắt đầu lại.', 'error');
+        if (session === current && !current.closing) stop('Micrô đã ngắt kết nối. Bạn có thể bắt đầu lại.', 'error');
       }, { once: true }));
       setStatus('Đang kết nối gia sư…', 'connecting');
       await current.context.audioWorklet.addModule(import.meta.url);
@@ -489,9 +489,11 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       });
       if (!response.ok) {
         if (session === current) {
+          const detail = await response.json().catch(() => ({}));
+          const reason = detail?.error?.message;
           stop(response.status === 429
             ? 'Gemini đang giới hạn lượt sử dụng. Bạn có thể thử lại sau.'
-            : 'Gemini chưa cấp quyền mở phiên nói. Bạn vẫn có thể luyện nói theo tình huống.', 'error');
+            : (typeof reason === 'string' && reason.length < 240 ? reason : 'Gemini chưa cấp quyền mở phiên nói. Bạn có thể thử nhắn tin.'), 'error');
         }
         return;
       }
@@ -521,7 +523,8 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       socket.onclose = event => {
         if (session === current) {
           if (current.closing) stop('Phiên đã kết thúc.');
-          else stop('Phiên đã đóng. Bạn có thể bắt đầu phiên mới.', event.wasClean ? '' : 'error');
+          else stop(event.code === 1008 ? 'Gemini từ chối phiên. Hãy kiểm tra quyền truy cập mô hình và hạn mức.'
+            : 'Phiên đã đóng. Bạn có thể bắt đầu phiên mới.', event.wasClean ? '' : 'error');
         }
       };
       lines.replaceChildren();
