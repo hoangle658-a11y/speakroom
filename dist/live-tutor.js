@@ -626,7 +626,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   const expressionHelpReady = import('./expression-help.js').then(({ mountExpressionHelp }) => {
     if (!disposed) expressionHelp = mountExpressionHelp({
       input, context: expressionContext, signal: availabilityRequest.signal,
-      canUse: () => !disposed && !checkingAvailability && !textChatBusy && (!session || canSendText()),
+      canUse: () => !disposed && !checkingAvailability && (!session || canSendText()),
     });
   }).catch(() => {});
 
@@ -639,20 +639,27 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     if (!current) {
       textChatBusy = true;
       refreshControls();
-      setStatus('Gia sư đang suy nghĩ…', 'connecting');
-      const context = { level: level.value, scenario: scenario.value || undefined, text, history: textChatHistory.slice(-12) };
       let ai;
       try {
+        await expressionHelpReady;
+        if (disposed || input.value !== draft) return;
+        if (expressionHelp?.needsHelp() && await expressionHelp.intercept()) return;
+        if (disposed || input.value !== draft) return;
+        setStatus('Gia sư đang suy nghĩ…', 'connecting');
+        const context = { level: level.value, scenario: scenario.value || undefined, text, history: textChatHistory.slice(-12) };
         ai = await learningAI;
         const reply = await ai.chatWithTutor(context, availabilityRequest.signal);
-    if (disposed) return;
+        if (disposed) return;
         showLine(newLine('learner'), text);
         const tutorLine = newLine('tutor');
         showLine(tutorLine, reply);
         tutorLine.parentElement.setAttribute('data-live-final', '');
         textChatHistory.push({ role: 'user', text }, { role: 'model', text: reply.slice(0, 500) });
         if (textChatHistory.length > 12) textChatHistory.splice(0, textChatHistory.length - 12);
-        if (input.value === draft) input.value = '';
+        if (input.value === draft) {
+          expressionHelp?.reset();
+          input.value = '';
+        }
         signIn.hidden = true;
         setStatus('Đã kết nối gia sư qua tin nhắn', 'ready');
       } catch (error) {
