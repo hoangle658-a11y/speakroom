@@ -21,9 +21,9 @@ Speakroom là ứng dụng luyện tiếng Anh A1–C1. Giao diện chạy bằn
 
 ## Các cách luyện hội thoại
 
-- **Luyện chat** dùng dữ liệu soạn sẵn và đối chiếu câu trả lời ngay trong trình duyệt. Khu này chỉ xử lý nội dung bài luyện, gợi ý, chuyển nhánh và lưu tiến độ.
-- **Luyện nói** ưu tiên thu âm với `MediaRecorder` và chép lời bằng Whisper trong Web Worker. Bộ dò khoảng lặng ở `dist/practice-silence.js` tự gửi sau khoảng 5 giây khi phát hiện đã nói rồi ngừng. Nút **Gửi ngay** kết thúc lượt theo yêu cầu. Nếu môi trường thiếu hỗ trợ thu và chép lời cục bộ, ứng dụng có thể dùng SpeechRecognition của trình duyệt. Người học cũng có thể gõ vào ô trả lời. Gemini chấm văn bản ở chế độ `guided_speaking`. Khi còn lỗi, bài giữ nguyên lượt và hiển thị câu sửa cùng giải thích theo từng lỗi. Khi API gặp lỗi, chỉ câu trùng với một mẫu của lượt hiện tại mới được đi tiếp.
-- **Gia sư AI** xin một mã phiên ngắn hạn từ Worker rồi gửi âm thanh qua WebSocket trực tiếp đến Gemini Live. Bản chép lời chỉ còn trong giao diện khi phiên hoặc khu học đang mở. Khả năng bắt đầu phiên phụ thuộc quyền mic, hỗ trợ Web Audio, kết nối mạng và quyền dùng mô hình của dự án Gemini.
+- **Luyện chat** dùng tình huống, câu mẫu và nhánh hội thoại soạn sẵn. Gemini chấm câu trả lời ở chế độ `guided_speaking`. Người học sửa câu ngay trong lượt hiện tại trước khi nhân vật phản hồi hoặc bài chuyển lượt. Khi API gián đoạn, bài giữ nguyên câu đang nhập, kể cả câu khớp mẫu.
+- **Luyện nói** dùng cùng bước chấm với Luyện chat. Trình duyệt ưu tiên thu âm bằng `MediaRecorder` và chép lời bằng Whisper trong Web Worker. Bài tự gửi sau khoảng 5 giây im lặng sau khi nói. Người học cũng có thể bấm **Gửi ngay** hoặc gõ câu trả lời. Trong cả hai chế độ luyện theo tình huống, nút Cloudflare Access mở tab riêng để giữ câu đang nhập.
+- **Gia sư AI** dùng tiếng Anh Mỹ khi hội thoại và dùng tiếng Việt để giải thích cách diễn đạt khi người học yêu cầu. Gia sư được hướng dẫn đưa câu sửa và đợi người học thử lại khi phát hiện lỗi thực sự. Với chat chữ, Worker chỉ gửi câu sửa nếu Gemini phân loại lượt là cần sửa. Với hội thoại giọng nói, Worker cấp mã phiên ngắn hạn và trình duyệt gửi âm thanh trực tiếp đến Gemini Live qua WebSocket. Phiên Live gợi ý chép lời tiếng Anh và tiếng Việt. Bản chép lời ở lại trong giao diện khi khu Gia sư còn mở.
 
 ## Trợ lý diễn đạt
 
@@ -56,6 +56,7 @@ Biến môi trường `GEMINI_API_KEY` và `GEMINI_FREE_TIER_CONFIRMED` được
 | `sessionStorage` | `speakroom-grammar-exam-session-v1` | Bài thi đang làm, màn hình xem lại và lựa chọn đề trong tab |
 | `localStorage` | `speakroom-literacy-v1` | Điểm đọc hiểu, bản nháp viết và trạng thái đã đối chiếu |
 | `localStorage` | `speakroom-vocabulary-v1`, `speakroom-speaking-course` | Bài từ vựng và bài nói đã hoàn thành |
+| `localStorage` | `speakroom-listening-course-v1` | Câu trả lời của lần nộp gần nhất cho mỗi bài nghe CEFR để mở lại điểm và lời giải |
 
 Dữ liệu này gắn với trình duyệt và địa chỉ trang. Khi mở bản khôi phục ở địa chỉ khác, tiến độ bắt đầu riêng. Kho mã giữ cấu trúc bài học và cách lưu. Tiến độ, bản nháp riêng, trạng thái phiên thi, lịch sử triển khai Sites và bí mật môi trường được quản lý tách khỏi kho mã. Speakroom lưu tiến độ học hoàn toàn trong bộ nhớ của trình duyệt.
 
@@ -63,6 +64,6 @@ Dữ liệu này gắn với trình duyệt và địa chỉ trang. Khi mở b�
 
 - `dist/audio/` và `dist/voice/` chứa các bản thu đã tạo sẵn. `dist/media/` chứa video VOA và ảnh minh họa. Thông tin ghi công nằm trong `dist/listening-course-voa.js`, `dist/learning-course.js` và `dist/speaking-course-data.js`.
 - Hai phim Blender được tải từ nguồn phát bên ngoài. Kho mã chứa phụ đề `dist/captions/` và giữ đường dẫn, ghi công CC BY 3.0 trong `dist/listening.js`. `dist/course-sources.js` có thêm liên kết và điều khoản của từng tài liệu. Các ví dụ ngữ pháp lấy từ Tatoeba ghi nguồn câu và giấy phép CC0 trong `dist/grammar-source-bank.js`.
-- Google Fonts cung cấp Be Vietnam Pro. Lần đầu chạy Whisper, `dist/local-transcription-worker.js` tải Transformers.js qua jsDelivr và trọng số được ghim phiên bản từ Hugging Face. Trình duyệt có thể lưu bộ nhận dạng vào bộ đệm. Khi cần tạo lại giọng đọc, `scripts/generate-practice-voice.py` dùng trọng số và bộ giọng Kokoro cung cấp riêng.
+- Google Fonts cung cấp Be Vietnam Pro. Lần đầu chạy Whisper, `dist/local-transcription-worker.js` tải Transformers.js qua jsDelivr. Worker phục vụ các tệp mô hình công khai theo phiên bản cố định từ Hugging Face qua `/transcription-model/*` để trình duyệt tải cùng địa chỉ Speakroom. Bản tĩnh tải mô hình trực tiếp từ Hugging Face. Whisper xử lý bản thu trong trình duyệt. Khi cần tạo lại giọng đọc, `scripts/generate-practice-voice.py` dùng trọng số và bộ giọng Kokoro cung cấp riêng.
 - Phục vụ thư mục `dist/` qua HTTP để xem giao diện và tài liệu có sẵn. GitHub Pages có thể chạy phần tĩnh. Các API Gemini cần Worker và môi trường cung cấp danh tính đăng nhập.
-- `scripts/build-sites-worker.mjs` tạo bản triển khai từ `dist/`, `server/gemini-learning.mjs` và `.openai/hosting.json`. Tệp cấu hình gắn với dự án Sites hiện tại. Đưa mã nguồn lên GitHub chỉ tạo bản dự phòng của mã và tài nguyên. Quyền sửa site, quyền người xem, biến môi trường và việc triển khai được xử lý trong Sites.
+- Bản Speakroom đang chạy trên Cloudflare Workers dùng `wrangler.jsonc`. Cloudflare Access bảo vệ `/api/speakroom-ai/*` và Wrangler giữ biến cấu hình khi triển khai. Với dự án ChatGPT Sites đang dùng cấu hình riêng, `scripts/build-sites-worker.mjs` tạo bản triển khai từ `dist/`, `server/gemini-learning.mjs` và `.openai/hosting.json`.

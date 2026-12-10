@@ -155,6 +155,14 @@ function readRecord() {
   return {};
 }
 
+export function getLiteracyProgress() {
+  const record = readRecord();
+  return {
+    reading: { completed: literacyUnits.filter(unit => Number.isInteger(record[unit.id]?.score)).length, total: literacyUnits.length },
+    writing: { completed: literacyUnits.filter(unit => record[unit.id]?.reviewed === true).length, total: literacyUnits.length },
+  };
+}
+
 function recordAttempt(record, id, changes) {
   record[id] = { ...record[id], ...changes };
   try {

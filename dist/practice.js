@@ -1,5 +1,5 @@
 import { voiceClips } from './voice-clips.js';
-import { gradeOpenAnswer, learningAIErrorHint } from './learning-ai.js';
+import { gradeOpenAnswer, learningAIErrorHint, learningAISignInUrl } from './learning-ai.js';
 import { monitorPracticeSilence, practiceSilenceMs } from './practice-silence.js';
 import { mountExpressionHelp } from './expression-help.js';
 
@@ -302,9 +302,18 @@ export const openPractice = (() => {
       return voiceMode ? footer.querySelector('.spr-voice-toggle') : input;
     }
 
-    function setStatus(message) {
+    function setStatus(message, signIn = false) {
       const status = footer.querySelector('.spr-live-status, .spr-status');
-      if (status) status.textContent = message;
+      if (!status) return;
+      status.textContent = message;
+      if (signIn) {
+        const link = document.createElement('a');
+        link.href = learningAISignInUrl;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = 'Đăng nhập trong tab mới';
+        status.append(' ', link, ', rồi quay lại bài và gửi lại câu này.');
+      }
     }
 
     function readyMicStatus() {
@@ -790,7 +799,11 @@ export const openPractice = (() => {
           };
         } catch (error) {
           if (controller.signal.aborted) return;
-          setStatus(`${learningAIErrorHint(error)} Chưa xác minh được ngữ pháp nên Speakroom sẽ giữ nguyên câu này. Hãy thử gửi lại sau.`);
+          if (error?.code === 'access_sign_in_required') {
+            setStatus(learningAIErrorHint(error), true);
+          } else {
+            setStatus(`${learningAIErrorHint(error)} Chưa xác minh được ngữ pháp nên Speakroom sẽ giữ nguyên câu này. Hãy thử gửi lại sau.`);
+          }
           return;
         } finally {
           evaluating = false;

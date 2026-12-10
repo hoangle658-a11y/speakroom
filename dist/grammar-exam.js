@@ -130,6 +130,10 @@ function listResults() {
   return [...results.values()].sort((first, second) => second.finishedAt - first.finishedAt);
 }
 
+export function getGrammarExamProgress() {
+  return listResults().length;
+}
+
 function rememberResult(result) {
   recentResults.set(result.id, result);
   try { localStorage.setItem(resultPrefix + result.id, JSON.stringify(result)); } catch {}

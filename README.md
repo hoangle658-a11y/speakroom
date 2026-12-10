@@ -55,7 +55,7 @@ node scripts/build-sites-worker.mjs /duong-dan-tuyet-doi/thu-muc-trong
 | Thành phần | Khi chạy ngoài Sites |
 | --- | --- |
 | Gemini | Tạo và lưu khóa máy chủ riêng. Xác minh mô hình chấm, mô hình Live và quyền dùng API. Cho phép kết nối WebSocket Gemini từ trình duyệt nếu dùng Gia sư. |
-| Whisper | Trình duyệt tải Transformers.js từ jsDelivr và mô hình Whisper Tiny English từ Hugging Face theo cấu hình `dist/local-transcription-worker.js`. Nếu cần chạy ngoại tuyến hoàn toàn, phục vụ lại các tệp được phép phân phối trên hosting của mình và cấu hình trình nạp trên bản sao. |
+| Whisper | Trình duyệt tải Transformers.js từ jsDelivr. Bản Worker phục vụ mô hình Whisper Tiny English qua `/transcription-model/*` từ phiên bản cố định trên Hugging Face. Bản tĩnh tải mô hình trực tiếp từ Hugging Face. Âm thanh được chép ngay trong trình duyệt. |
 | Tổng hợp giọng nói | MP3 dựng sẵn đã có trong kho. Trình duyệt có thể dùng giọng hệ thống làm dự phòng. Chạy lại `scripts/generate-practice-voice.py` cần Python, Kokoro và các tệp mô hình, bộ giọng được script yêu cầu. |
 | Phông chữ, phim và tra cứu | Giao diện gọi Google Fonts, liên kết đến Merriam‑Webster và mở một số phim bên ngoài. Xem nguồn cấp phép trong tài liệu kiến trúc trước khi tự lưu trữ. |
 | Tiến độ | Khôi phục từ trình duyệt cũ theo [hướng dẫn lưu dữ liệu học](docs/PROGRESS-BACKUP.md). |

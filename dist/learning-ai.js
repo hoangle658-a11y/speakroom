@@ -1,4 +1,5 @@
 const base = new URL('./api/speakroom-ai/', import.meta.url);
+export const learningAISignInUrl = new URL('sign-in', base).href;
 const unavailable = { configured: false, evaluation: false, live: false };
 let pendingStatus;
 

@@ -29,6 +29,32 @@ export const listeningCourseUnits = [
 const verified = listeningCourseUnits
   .filter(({ id }) => Object.hasOwn(listeningCourseMedia, id))
   .sort((first, second) => levels.indexOf(first.level) - levels.indexOf(second.level));
+const attemptsKey = 'speakroom-listening-course-v1';
+
+function readAttempts() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(attemptsKey));
+    if (stored && typeof stored === 'object' && !Array.isArray(stored)) return stored;
+  } catch {}
+  return {};
+}
+
+function validAttempt(unit, answers) {
+  return Array.isArray(answers) && answers.length === unit.questions.length &&
+    unit.questions.every((question, index) => {
+      const answer = answers[index];
+      if (typeof answer !== 'string' || !answer.trim() || answer.length > 400) return false;
+      if (question.options) return question.options.some((_, choice) => String(choice) === answer);
+      if (question.kind === 'true') return answer === 'true' || answer === 'false';
+      return true;
+    });
+}
+
+export function getListeningCourseProgress() {
+  const attempts = readAttempts();
+  return { completed: verified.filter(unit => validAttempt(unit, attempts[unit.id])).length, total: verified.length };
+}
+
 const references = [
   ['Khung CEFR và năng lực nghe', 'https://www.coe.int/en/web/education/-/common-european-framework-of-reference-for-languages-learning-teaching-assessment-14'],
   ['Mẫu cấu trúc bài nghe và từ vựng của BBC Learning English', 'https://downloads.bbc.co.uk/learningenglish/features/6min/141016_6mineng_learningenglish.pdf'],
@@ -209,6 +235,38 @@ function openCourseLesson(unit, fitViewport) {
     return unit.questions.map((_, index) => String(formData.get(`listen-course-q-${index}`) ?? ''));
   }
 
+  function showResult(answers) {
+    finished = true;
+    let score = 0;
+    unit.questions.forEach((question, index) => {
+      const response = answers[index];
+      const correct = accepts(question, unit, response);
+      score += Number(correct);
+      const correction = fields[index].querySelector('.listen-course-correction');
+      const answerText = question.options ? question.options[Number(response)]
+        : question.kind === 'true' ? (response === 'true' ? 'True' : 'False') : response;
+      correction.dataset.correct = String(correct);
+      correction.innerHTML = `<p><strong>${correct ? 'Đúng' : 'Xem lại'}</strong></p>
+        <p>Bạn chọn hoặc viết <span lang="en">${text(answerText)}</span></p>
+        <p>Đáp án <strong lang="en">${text(solution(question, unit))}</strong></p>
+        <p>${text(question.explanation)}</p>`;
+      correction.hidden = false;
+      for (const control of fields[index].querySelectorAll('input, textarea')) {
+        if (control.type === 'radio') control.checked = control.value === response;
+        else {
+          control.value = response;
+          fields[index].querySelector('.listen-course-draft p').textContent = response;
+        }
+        control.disabled = true;
+      }
+    });
+    result.textContent = `Kết quả ${score}/${unit.questions.length}. Xem giải thích dưới từng câu và transcript bên dưới.`;
+    review.innerHTML = reviewMarkup(unit);
+    review.hidden = false;
+    reset.hidden = false;
+    submission.hidden = true;
+  }
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (finished || pending || controller.signal.aborted) return;
@@ -234,28 +292,11 @@ function openCourseLesson(unit, fitViewport) {
       fields[missing].querySelector('input, textarea').focus();
       return;
     }
-    finished = true;
-    let score = 0;
-    unit.questions.forEach((question, index) => {
-      const response = answers[index];
-      const correct = accepts(question, unit, response);
-      score += Number(correct);
-      const correction = fields[index].querySelector('.listen-course-correction');
-      const answerText = question.options ? question.options[Number(response)]
-        : question.kind === 'true' ? (response === 'true' ? 'True' : 'False') : response;
-      correction.dataset.correct = String(correct);
-      correction.innerHTML = `<p><strong>${correct ? 'Đúng' : 'Xem lại'}</strong></p>
-        <p>Bạn chọn hoặc viết <span lang="en">${text(answerText)}</span></p>
-        <p>Đáp án <strong lang="en">${text(solution(question, unit))}</strong></p>
-        <p>${text(question.explanation)}</p>`;
-      correction.hidden = false;
-      for (const control of fields[index].querySelectorAll('input, textarea')) control.disabled = true;
-    });
-    result.textContent = `Kết quả ${score}/${unit.questions.length}. Xem giải thích dưới từng câu và transcript bên dưới.`;
-    review.innerHTML = reviewMarkup(unit);
-    review.hidden = false;
-    reset.hidden = false;
-    submission.hidden = true;
+    if (stale()) return;
+    showResult(answers);
+    try {
+      localStorage.setItem(attemptsKey, JSON.stringify({ ...readAttempts(), [unit.id]: answers }));
+    } catch {}
   });
   reset.addEventListener('click', () => {
     finished = false;
@@ -274,6 +315,8 @@ function openCourseLesson(unit, fitViewport) {
     submission.hidden = false;
     form.querySelector('h3').focus();
   });
+  const previous = readAttempts()[unit.id];
+  if (validAttempt(unit, previous)) showResult(previous);
   modal.showModal();
   fitViewport(modal);
 }
@@ -300,7 +343,9 @@ export function renderListeningCourse(container, openQuick, fitViewport, request
   const grid = container.querySelector('[data-course-grid]');
   const filters = [...container.querySelectorAll('[data-course-level]')];
   const count = container.querySelector('.listen-count');
-  function draw(level = 'all') {
+  let activeLevel;
+  function draw(level) {
+    activeLevel = level;
     const units = verified.filter((unit) => level === 'all' || unit.level === level);
     count.textContent = `${units.length} bài · ${units.reduce((sum, unit) => sum + unit.questions.length, 0)} câu nghe hiểu`;
     grid.innerHTML = units.length ? units.map((unit) => `<button type="button" class="listen-card listen-course-card" data-course-unit="${unit.id}">
@@ -316,7 +361,7 @@ export function renderListeningCourse(container, openQuick, fitViewport, request
     const button = event.target.closest('[data-course-unit]');
     if (button) openCourseLesson(verified.find(({ id }) => id === button.dataset.courseUnit), fitViewport);
   });
-  container.querySelector('[data-listen-quick]').addEventListener('click', openQuick);
+  container.querySelector('[data-listen-quick]').addEventListener('click', () => openQuick(activeLevel));
   draw(levels.includes(requestedLevel) ? requestedLevel : 'all');
 }
 

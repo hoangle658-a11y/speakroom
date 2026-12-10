@@ -784,7 +784,9 @@ body:has(.spr-dialog[open]) {
   font-size: 12px;
 }
 
-.spr-mic-help-link {
+.spr-mic-help-link,
+.spr-live-status a,
+.spr-status a {
   color: #285541;
   font-weight: 700;
   text-decoration: underline;

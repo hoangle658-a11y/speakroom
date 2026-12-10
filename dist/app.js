@@ -1,13 +1,14 @@
 import { lessons, speakingDrills } from './dialogue-catalog.js';
 import { renderListening } from './listening.js';
+import { getListeningCourseProgress } from './listening-course.js';
 import { escapeHtml, getGrammarProgress, renderGrammar } from './grammar.js';
-import { renderGrammarExam } from './grammar-exam.js';
+import { getGrammarExamProgress, renderGrammarExam } from './grammar-exam.js';
 import { openPractice } from './practice.js';
 import { renderLiveTutor } from './live-tutor.js';
 import { chatLessons } from './dialogue-chat-catalog.js';
-import { renderSpeakingCourse } from './speaking-course.js';
-import { renderVocabulary } from './vocabulary-course.js';
-import { cefrLevels, renderCourse, renderLiteracy, renderSources } from './learning-course.js';
+import { getSpeakingCourseProgress, renderSpeakingCourse } from './speaking-course.js';
+import { getVocabularyProgress, renderVocabulary } from './vocabulary-course.js';
+import { cefrLevels, getLiteracyProgress, renderCourse, renderLiteracy, renderSources } from './learning-course.js';
 import { enableAnswerKeys } from './answer-keys.js';
 
 const voiceItems = [...lessons, ...speakingDrills];
@@ -213,8 +214,18 @@ function renderProgress() {
   const completedKeys = Object.keys(progress.completed);
   const total = completedKeys.filter(key => !key.startsWith('voice:drill-')).length;
   const practicedDrills = completedKeys.length - total;
-  const grammar = getGrammarProgress();
-  main.innerHTML = '<section class="welcome"><h1>Tiến độ của bạn</h1><p>Xem lại các tình huống bạn đã luyện trên trình duyệt này.</p></section>' +
+  const speaking = getSpeakingCourseProgress();
+  const { reading, writing } = getLiteracyProgress();
+  const completed = ({ completed, total }, label) => completed + '/' + total + ' ' + label;
+  const courses = [
+    ['listen', 'Luyện nghe', 'headphones', completed(getListeningCourseProgress(), 'bài đã nộp')],
+    ['read', 'Luyện đọc', 'book', completed(reading, 'bài đọc hiểu đã nộp')],
+    ['write', 'Luyện viết', 'clipboard', completed(writing, 'bài đã đối chiếu bài mẫu')],
+    ['vocabulary', 'Từ vựng', 'book', completed(getVocabularyProgress(), 'chủ đề đã luyện')],
+    ['grammar', 'Ngữ pháp', 'book', completed(getGrammarProgress(), 'chủ điểm đã hoàn thành')],
+    ['exam', 'Thi ngữ pháp', 'clipboard', getGrammarExamProgress() + ' kết quả gần đây đã lưu'],
+  ];
+  main.innerHTML = '<section class="welcome"><h1>Tiến độ của bạn</h1><p>Xem lại các bài đã luyện trên trình duyệt này.</p></section>' +
     '<div class="progress-grid">' +
     '<div class="progress-stat"><span class="tile-icon yellow">' + icon('flame', 25) + '</span><strong>' + streak() + '</strong><span>Ngày học liên tiếp</span></div>' +
     '<div class="progress-stat"><span class="tile-icon green">' + icon('check', 25) + '</span><strong>' + total + '</strong><span>Bài hội thoại hoàn thành</span></div>' +
@@ -222,12 +233,14 @@ function renderProgress() {
     '<div class="progress-lists">' + modes.map(mode => {
       const done = (mode.id === 'chat' ? chatLessons : lessons).filter(lesson => progress.completed[mode.id + ':' + lesson.id]);
       return '<section class="progress-list"><h2>' + icon(mode.icon, 22) + ' ' + mode.label + '</h2>' +
-        (done.length ? '<ul>' + done.map(lesson => '<li>' + icon('check', 16) + ' ' + lesson.title + '</li>').join('') + '</ul>' : '<p>Bạn chưa hoàn thành bài nào ở khu này.</p>') +
-        (mode.id === 'voice' ? '<p>' + practicedDrills + ' bài nói ngắn đã hoàn thành.</p>' : '') +
+        (done.length ? '<ul>' + done.map(lesson => '<li>' + icon('check', 16) + ' ' + escapeHtml(lesson.title) + '</li>').join('') + '</ul>' : '<p>Bạn chưa hoàn thành bài hội thoại nào.</p>') +
+        (mode.id === 'voice' ? '<p>' + practicedDrills + ' bài nói ngắn đã hoàn thành.</p><p>' +
+          completed(speaking, 'bài nói theo lộ trình đã luyện') + '</p>' : '') +
         '<a href="#' + mode.id + '">Mở khu luyện tập ' + icon('arrow', 17) + '</a></section>';
-    }).join('') + '<section class="progress-list"><h2>' + icon('book', 22) + ' Ngữ pháp</h2>' +
-    '<p>' + grammar.completed + '/' + grammar.total + ' chủ điểm đã hoàn thành</p>' +
-    '<a href="#grammar">Mở khu ngữ pháp ' + icon('arrow', 17) + '</a></section></div>' +
+    }).join('') + courses.map(([id, label, glyph, summary]) =>
+      '<section class="progress-list"><h2>' + icon(glyph, 22) + ' ' + label + '</h2><p>' + summary + '</p>' +
+      '<a href="#' + id + '">Mở ' + label.toLowerCase() + ' ' + icon('arrow', 17) + '</a></section>'
+    ).join('') + '</div>' +
     '<section class="progress-list progress-history"><h2>Lịch sử luyện tập</h2>' +
     (progress.history.length ? '<ul>' + progress.history.slice(0, 8).map(item => {
       const lesson = (item.mode === 'chat' ? chatLessons : voiceItems).find(entry => entry.id === item.id);

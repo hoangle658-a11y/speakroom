@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { handleGeminiLearning } from '../server/gemini-learning.mjs';
+import worker, { handleGeminiLearning } from '../server/gemini-learning.mjs';
 
 const origin = 'https://speakroom.example.workers.dev';
 const env = { SPEAKROOM_AUTH_MODE: 'sites', GEMINI_API_KEY: 'test-only', GEMINI_FREE_TIER_CONFIRMED: 'true' };
@@ -35,6 +35,11 @@ async function withFakeGemini(result, callback) {
     return Response.json(result);
   };
   try { await callback(requests); } finally { globalThis.fetch = original; }
+}
+
+function tutorTurn(reply, corrected = '') {
+  const turn = { kind: corrected ? 'correction' : 'reply', reply, corrected };
+  return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(turn) }] } }] };
 }
 
 const task = (answer) => ({ level: 'beginner', gradingMode: 'guided_speaking',
@@ -134,8 +139,7 @@ test('cross-site requests are blocked', async () => {
 });
 
 test('text tutor provides a reply without opening microphone', async () => {
-  await withFakeGemini({ candidates: [{ finishReason: 'STOP', content: {
-    parts: [{ text: 'Hello! What do you like learning?' }] } }] }, async (requests) => {
+  await withFakeGemini(tutorTurn('Hello! What do you like learning?'), async (requests) => {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
       { level: 'beginner', text: 'Hello', history: [] }), env);
     assert.equal(response.status, 200);
@@ -150,8 +154,7 @@ test('full-length Vietnamese text history fits the request limit', async () => {
     role: index % 2 ? 'model' : 'user',
     text,
   }));
-  await withFakeGemini({ candidates: [{ finishReason: 'STOP', content: {
-    parts: [{ text: 'What would you like to practise?' }] } }] }, async (requests) => {
+  await withFakeGemini(tutorTurn('What would you like to practise?'), async (requests) => {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
       { level: 'beginner', text, history }), env);
     assert.equal(response.status, 200);
@@ -239,15 +242,26 @@ test('tutor text input is available independently of the voice session', () => {
 test('text tutor keeps English even when the learner requests another language', async () => {
   const text = 'Bonjour ! Réponds-moi en français.';
   const reply = 'Hi! We can practice English together. How are you today?';
-  await withFakeGemini({ candidates: [{ content: { parts: [{ text: reply }] } }] }, async requests => {
+  await withFakeGemini(tutorTurn(reply), async requests => {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
       { level: 'beginner', text, history: [] }), env);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { reply });
     const { systemInstruction, contents } = JSON.parse(requests[0].options.body);
     assert.match(systemInstruction.parts[0].text, /must be unmistakably in American English/);
-    assert.match(systemInstruction.parts[0].text, /Use Vietnamese only to explain a clear request/);
+    assert.match(systemInstruction.parts[0].text, /clearly asks how to say something in English/);
     assert.equal(contents[0].parts[0].text, text);
+  });
+});
+
+test('text tutor discards a conversation reply when a correction is required', async () => {
+  await withFakeGemini(tutorTurn('Nice to meet you! Where are you from?', 'My name is Lan.'), async requests => {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
+      { level: 'beginner', text: 'My name Lan.', history: [] }), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { reply: 'Try saying: My name is Lan.\n\nPlease try again.' });
+    const { generationConfig } = JSON.parse(requests[0].options.body);
+    assert.equal(generationConfig.responseMimeType, 'application/json');
   });
 });
 
@@ -256,6 +270,32 @@ test('worker deployment routes the API and preserves Cloudflare runtime settings
   assert.equal(config.keep_vars, true);
   assert.equal(config.assets.binding, 'ASSETS');
   assert.ok(config.assets.run_worker_first.includes('/api/speakroom-ai/*'));
+  assert.ok(config.assets.run_worker_first.includes('/transcription-model/*'));
+});
+
+test('transcription assets stream public, pinned files from the app origin', async () => {
+  const restore = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return new Response('model data');
+  };
+  try {
+    const revision = '794207fec2761281fe63a23a94b7e9f53a4efbc1';
+    const model = origin + '/transcription-model/' + revision + '/';
+    const file = 'onnx/encoder_model_quantized.onnx';
+    const response = await worker.fetch(new Request(model + file + '?unused=true',
+      { headers: { Cookie: 'test-only' } }), {});
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'model data');
+    assert.match(response.headers.get('Cache-Control'), /immutable/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://huggingface.co/onnx-community/whisper-tiny.en/resolve/' + revision + '/' + file);
+    assert.equal(calls[0].options.headers, undefined);
+    assert.equal((await worker.fetch(new Request(model + 'unknown'), {})).status, 404);
+    assert.equal((await worker.fetch(new Request(model + file, { method: 'POST' }), {})).status, 405);
+    assert.equal(calls.length, 1);
+  } finally { globalThis.fetch = restore; }
 });
 
 test('Live ephemeral token uses the v1beta REST setup schema', async () => {
@@ -277,10 +317,10 @@ test('Live ephemeral token uses the v1beta REST setup schema', async () => {
     assert.deepEqual(bidiGenerateContentSetup.generationConfig.responseModalities, ['AUDIO']);
     assert.equal(bidiGenerateContentSetup.generationConfig.speechConfig.languageCode, 'en-US');
     assert.equal(bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
-    assert.deepEqual(bidiGenerateContentSetup.inputAudioTranscription, {});
+    assert.deepEqual(bidiGenerateContentSetup.inputAudioTranscription, { languageCodes: ['en-US', 'vi-VN'] });
     assert.deepEqual(bidiGenerateContentSetup.outputAudioTranscription, {});
     assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /must be unmistakably in American English/);
-    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /Use Vietnamese only to explain a clear request/);
+    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /Give only the correction and retry cue in that turn/);
     assert.equal(call.body.liveConnectConstraints, undefined);
   } finally { globalThis.fetch = original; }
 });

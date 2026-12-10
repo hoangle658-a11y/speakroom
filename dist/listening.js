@@ -471,10 +471,12 @@ function openItem(item) {
 }
 
 export function renderListening(container, requestedLevel) {
-  renderListeningCourse(container, () => renderQuickListening(container), fitDialogToViewport, requestedLevel);
+  renderListeningCourse(container, (level) => {
+    renderQuickListening(container, () => renderListening(container, level));
+  }, fitDialogToViewport, requestedLevel);
 }
 
-function renderQuickListening(container) {
+function renderQuickListening(container, goBack) {
   container.innerHTML = `
     <section class="listen-zone" aria-labelledby="listen-heading">
       <header class="listen-heading"><h1 id="listen-heading">Bài nghe ngắn và phim</h1><p>Các tài liệu nghe bổ sung ngoài lộ trình CEFR.</p><button type="button" class="listen-course-button" data-listen-back>Về lộ trình A1–C1</button></header>
@@ -497,7 +499,7 @@ function renderQuickListening(container) {
       </nav>
     </section>`;
   const grid = container.querySelector('.listen-grid');
-  container.querySelector('[data-listen-back]').addEventListener('click', () => renderListening(container));
+  container.querySelector('[data-listen-back]').addEventListener('click', goBack);
   const filters = [...container.querySelectorAll('[data-listen-filter]')];
   const levelFilter = container.querySelector('.listen-level');
   const count = container.querySelector('.listen-count');
