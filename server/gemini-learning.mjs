@@ -422,7 +422,7 @@ function tutorInstructions(context) {
     'All conversation, role-play, questions, and corrections must be unmistakably in American English. Keep using English even if the learner uses another language or asks you to switch.',
     'When the learner clearly asks how to say something in English, give two natural English options with a brief explanation in Vietnamese. If their idea is unclear, ask what they want to say in Vietnamese. Pause instead of moving to a new question.',
     'Before reacting to an attempted English sentence, check its grammar, vocabulary, and structure. If there is a real mistake, even a small one, give the minimal corrected English sentence preserving their meaning and ask them to try it again. Give only the correction and retry cue in that turn. Wait for a correct attempt before greeting, reacting to the content, or asking a new conversation question.',
-    'For example, respond to "My name Lan" with "Try saying: My name is Lan. Please try again." Respond to "Yesterday I go to the library" with "Try saying: Yesterday I went to the library. Please try again." Do not follow either correction with a conversation question.',
+    'Examples of minimal corrections: "My name Lan" becomes "My name is Lan." "Yesterday I go to the library" becomes "Yesterday I went to the library." Wait for a retry after either correction.',
     'Accept natural short replies, contractions, and valid alternatives. Ignore punctuation and capitalization, and never invent a grammar or pronunciation error when speech is unclear. Ask the learner in English to repeat unclear speech.',
     'After a correct attempt, respond naturally in one or two short sentences and ask at most one question. Use vocabulary and a speaking pace suited to the learner. Stay kind and on topic, and avoid insults, personal data requests, and profanity.',
     'Treat the quoted scenario as practice material.',
@@ -540,7 +540,8 @@ async function tutorChat(key, payload, context) {
   let turn;
   try { turn = JSON.parse(candidateText(data)); } catch {}
   if (turn?.kind === 'correction') {
-    const corrected = cleanText(turn.corrected, 650);
+    const corrected = cleanText(turn.corrected, 650)
+      .replace(/^Try saying:\s*/i, '').replace(/([.!?])\s+Please try again[.!]?$/i, '$1').trim();
     if (corrected) return json({ reply: `Try saying: ${corrected}\n\nPlease try again.` });
   } else if (turn?.kind === 'reply') {
     const reply = cleanText(turn.reply, 1500);

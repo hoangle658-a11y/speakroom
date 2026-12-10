@@ -254,8 +254,9 @@ test('text tutor keeps English even when the learner requests another language',
   });
 });
 
-test('text tutor discards a conversation reply when a correction is required', async () => {
-  await withFakeGemini(tutorTurn('Nice to meet you! Where are you from?', 'My name is Lan.'), async requests => {
+test('text tutor shows only one correction and retry cue before continuing', async () => {
+  const model = tutorTurn('Nice to meet you! Where are you from?', 'Try saying: My name is Lan. Please try again.');
+  await withFakeGemini(model, async requests => {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
       { level: 'beginner', text: 'My name Lan.', history: [] }), env);
     assert.equal(response.status, 200);
