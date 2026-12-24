@@ -1,3 +1,5 @@
+import { extraLiteracyUnits } from './literacy-course-extra.js';
+
 const reading = 'https://learnenglish.britishcouncil.org/free-resources/reading';
 const writing = 'https://learnenglish.britishcouncil.org/free-resources/writing';
 const owl = 'https://owl.purdue.edu/owl/general_writing/';
@@ -7,7 +9,7 @@ const council = (level, skill) => [
   skill + '/' + level.toLowerCase(),
 ];
 
-export const literacyUnits = [
+const coreUnits = [
   {
     id: 'bakery-pickup', level: 'A1', title: 'Lấy bánh trước giờ đóng cửa', genre: 'Tin nhắn và thông báo',
     strategy: 'Đọc câu hỏi trước, tìm tên người, giờ và địa điểm. Làm một phép đối chiếu giữa tin nhắn và giờ mở cửa.',
@@ -298,3 +300,5 @@ export const literacyUnits = [
     sources: [['Council of Europe · Mediation', 'https://www.coe.int/en/web/common-european-framework-reference-languages/mediation'], ['Purdue OWL · Reverse Outlining', owl + 'the_writing_process/reverse_outlining.html']],
   },
 ];
+
+export const literacyUnits = [...coreUnits, ...extraLiteracyUnits];

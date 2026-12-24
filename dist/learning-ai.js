@@ -27,6 +27,7 @@ const errorHints = new Map([
   ['auth_not_configured', 'Speakroom chưa thiết lập lớp xác thực AI an toàn trên Cloudflare.'],
   ['invalid_chat_request', 'Tin nhắn gửi cho gia sư chưa hợp lệ.'],
   ['invalid_live_token', 'Gemini chưa cấp mã phiên thoại hợp lệ.'],
+  ['invalid_writing', 'Bài viết đang trống hoặc dài quá 4.000 ký tự.'],
   ['invalid_request', 'Yêu cầu chưa đúng định dạng hoặc quá dài.'],
   ['origin_denied', 'Mở bài luyện trực tiếp trên Speakroom để dùng Gemini.'],
 ]);
@@ -107,7 +108,7 @@ function postJson(endpoint, request, signal) {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
-  }, 25_000, signal);
+  }, 28_000, signal);
 }
 
 export function requestTutorToken(context, signal) {
@@ -116,8 +117,21 @@ export function requestTutorToken(context, signal) {
 
 export async function chatWithTutor(request, signal) {
   const result = await postJson('chat', request, signal);
-  if (typeof result?.reply === 'string' && result.reply.trim() && result.reply.length <= 1500) return result.reply;
+  const text = value => typeof value === 'string' ? value : '';
+  if (text(result?.reply).trim() && result.reply.length <= 1500) return {
+    kind: result.kind === 'correction' ? 'correction' : 'reply', reply: result.reply,
+    replyVi: text(result.replyVi), corrected: text(result.corrected), better: text(result.better), noteVi: text(result.noteVi),
+    ideas: Array.isArray(result.ideas) ? result.ideas.filter(idea => text(idea).trim()).slice(0, 2) : [],
+  };
   throw Object.assign(new Error('Tutor response format'), { code: 'invalid_provider_response' });
+}
+
+export async function reviewWriting(request, signal) {
+  const result = await postJson('writing', request, signal);
+  const scored = ['task', 'organization', 'language', 'accuracy'].every(key => Number.isInteger(result?.scores?.[key]));
+  if (scored && Number.isInteger(result.total) && typeof result.summaryVi === 'string' && typeof result.improved === 'string'
+    && Array.isArray(result.strengths) && Array.isArray(result.fixes)) return result;
+  throw Object.assign(new Error('Writing review format'), { code: 'invalid_evaluation' });
 }
 
 const expressionRegisters = new Set(['casual', 'polite', 'formal', 'neutral']);

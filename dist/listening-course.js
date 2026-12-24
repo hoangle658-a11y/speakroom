@@ -7,6 +7,7 @@ import { extraListeningUnits } from './listening-course-extra.js';
 import { advancedListeningUnits } from './listening-course-advanced.js';
 import { starterListeningUnits } from './listening-course-starters.js';
 import { listeningCourseMedia } from './listening-course-media.js';
+import { markStudied } from './study-log.js';
 import { mountExpressionHelp } from './expression-help.js';
 
 const levels = ['A1', 'A2', 'B1', 'B2', 'C1'];
@@ -294,6 +295,7 @@ function openCourseLesson(unit, fitViewport) {
     }
     if (stale()) return;
     showResult(answers);
+    markStudied();
     try {
       localStorage.setItem(attemptsKey, JSON.stringify({ ...readAttempts(), [unit.id]: answers }));
     } catch {}

@@ -17,6 +17,9 @@ import { extraGrammarExamQuestions } from '../dist/grammar-exam-extra.js';
 import { normalizeAnswer } from '../dist/grammar.js';
 import { listeningExpansion } from '../dist/listening-expansion.js';
 import { films, originals } from '../dist/listening.js';
+import { chatLessons } from '../dist/dialogue-chat-catalog.js';
+import { literacyUnits } from '../dist/literacy-course-data.js';
+import { vocabularyLessons } from '../dist/vocabulary-data.js';
 
 const args = process.argv.slice(2);
 assert(args.length === 0 || (args.length === 1 && args[0] === '--data-only'),
@@ -240,7 +243,51 @@ async function checkAudio() {
   console.log(`Audio: ${mappings} practice mappings, ${recordings.size} practice MP3s and 98 listening MP3s.`);
 }
 
+function checkCourses() {
+  const levels = ['A1', 'A2', 'B1', 'B2', 'C1'];
+  for (const [label, items, minimum] of [['chat', chatLessons.map(item => ({ ...item, level: item.cefr })), 8],
+    ['vocabulary', vocabularyLessons, 6], ['literacy', literacyUnits, 5]]) {
+    checkIds(items, label);
+    for (const level of levels) assert(items.filter(item => item.level === level).length >= minimum, `${label} needs more ${level} content`);
+    assert(items.every(item => levels.includes(item.level)), `${label} level`);
+  }
+  for (const { id, intro, partner, turns } of chatLessons) {
+    // The AI routes accept at most these lengths.
+    assert(intro.length <= 400 && partner.length <= 200, `${id} context length`);
+    assert.equal(turns.length, 10, `${id} turn count`);
+    turns.forEach((turn, index) => {
+      for (const key of ['prompt', 'promptVi', 'answer', 'answerVi', 'hint', 'react', 'reactVi']) checkText(turn[key], `${id} turn ${index + 1} ${key}`);
+      assert(turn.alternatives?.length, `${id} turn ${index + 1} alternatives`);
+      assert(turn.react.length <= 600 && turn.prompt.length <= 1000, `${id} turn ${index + 1} length`);
+    });
+  }
+  for (const { id, entries, exercises, task } of vocabularyLessons) {
+    assert(entries.length >= 6 && exercises.length >= 3, `${id} size`);
+    for (const exercise of exercises) {
+      checkText(exercise.explanation, `${id} explanation`);
+      if (exercise.kind === 'choice') {
+        checkUnique(exercise.options, `${id} option`);
+        assert(exercise.options.includes(exercise.answers[0]), `${id} answer missing from choices`);
+      } else assert(exercise.prompt.includes('___'), `${id} needs a blank`);
+    }
+    checkText(task.example, `${id} task example`);
+  }
+  for (const unit of literacyUnits) {
+    for (const key of ['title', 'genre', 'strategy', 'task', 'model', 'review']) checkText(unit[key], `${unit.id} ${key}`);
+    assert(unit.model.length <= 3000 && unit.task.length <= 1500, `${unit.id} length`);
+    assert(unit.questions.length >= 4 && unit.plan.length && unit.sources.length, `${unit.id} size`);
+    for (const [question, options, explanation] of unit.questions) {
+      checkText(question, `${unit.id} question`);
+      checkText(explanation, `${unit.id} explanation`);
+      assert(options.length === 3, `${unit.id} option count`);
+      checkUnique(options, `${unit.id} option`);
+    }
+  }
+  console.log(`Courses: ${chatLessons.length} chats, ${vocabularyLessons.length} vocabulary topics, ${literacyUnits.length} reading and writing units.`);
+}
+
 checkDialogue();
+checkCourses();
 checkExamQuestions();
 await checkListening();
 if (dataOnly) console.log('Data-only check complete. MP3 and practice manifest checks skipped.');

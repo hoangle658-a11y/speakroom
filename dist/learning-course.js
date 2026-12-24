@@ -2,6 +2,8 @@ import { escapeHtml as html } from './grammar.js';
 import { courseMethods, courseSources } from './course-sources.js';
 import { literacyUnits } from './literacy-course-data.js';
 import { mountExpressionHelp } from './expression-help.js';
+import { learningAIErrorHint, learningAISignInUrl, reviewWriting } from './learning-ai.js';
+import { logMistake, markStudied } from './study-log.js';
 
 export const cefrLevels = ['A1', 'A2', 'B1', 'B2', 'C1'];
 
@@ -57,7 +59,7 @@ const activities = [
   ['Luyện nghe', 'Nghe hết bài rồi kiểm tra ý chính, chi tiết và từ trong ngữ cảnh.', 'listen', 'headphones'],
   ['Luyện đọc', 'Đọc thông báo, tin tức, truyện và văn bản học thuật.', 'read', 'book'],
   ['Luyện nói', 'Tập nhắc lại, kể lại, nhập vai và trình bày.', 'voice', 'mic'],
-  ['Luyện viết', 'Viết cho một người đọc cụ thể, đối chiếu bài mẫu rồi sửa bản nháp.', 'write', 'clipboard'],
+  ['Luyện viết', 'Viết cho một người đọc cụ thể, nhận góp ý AI rồi sửa bản nháp.', 'write', 'clipboard'],
   ['Từ vựng', 'Dùng cụm từ theo ngữ cảnh và sắc thái.', 'vocabulary', 'book'],
   ['Ngữ pháp', 'Ôn theo chủ điểm rồi làm bài áp dụng.', 'grammar', 'book'],
   ['Thi ngữ pháp', 'Làm đề tính giờ và xem lại các chủ điểm dễ sai.', 'exam', 'clock'],
@@ -184,6 +186,7 @@ export function renderLiteracy(container, skill, requestedLevel) {
   let writingReviewed = false;
   let draft = '';
   let writingHelp;
+  let aiReview = null;
   const isReading = skill === 'read';
   const record = readRecord();
   const title = isReading ? 'Luyện đọc' : 'Luyện viết';
@@ -231,17 +234,72 @@ export function renderLiteracy(container, skill, requestedLevel) {
         '<button class="course-button" type="submit">Nộp câu trả lời</button>') + '</form>';
   }
 
+  function aiReviewMarkup(review) {
+    const parts = [['Đúng yêu cầu', 'task'], ['Bố cục', 'organization'], ['Từ ngữ', 'language'], ['Chính xác', 'accuracy']];
+    return '<section class="course-writing-review" tabindex="-1" data-ai-result><h3>Góp ý AI · ' + review.total + '/100</h3>' +
+      '<p>' + parts.map(([label, key]) => label + ' ' + review.scores[key] + '/25').join(' · ') + '</p><p>' + html(review.summaryVi) + '</p>' +
+      (review.strengths.length ? '<h3>Điểm tốt</h3><ul>' + review.strengths.map(item => '<li>' + html(item) + '</li>').join('') + '</ul>' : '') +
+      (review.fixes.length ? '<h3>Cần sửa</h3><ul class="writing-fixes">' + review.fixes.map(item => '<li><p lang="en"><del>' + html(item.wrong) +
+        '</del> → <strong>' + html(item.right) + '</strong></p><p>' + html(item.whyVi) + '</p></li>').join('') + '</ul>' : '<p>Chưa thấy lỗi cần sửa.</p>') +
+      (review.nextStepVi ? '<h3>Bước tiếp theo</h3><p>' + html(review.nextStepVi) + '</p>' : '') +
+      '<details><summary>Xem bản nháp của bạn sau khi chỉnh</summary><p lang="en" class="course-preserve-lines">' + html(review.improved) + '</p></details></section>';
+  }
+
+  async function requestAIReview() {
+    const current = writingHelp;
+    const unit = active;
+    if (!current || current.busy) return;
+    const text = current.input.value.trim();
+    const status = container.querySelector('[data-ai-status]');
+    if (!text) {
+      status.textContent = 'Bạn viết bản nháp trước nhé.';
+      current.input.focus();
+      return;
+    }
+    if (text.length > 4000) {
+      status.textContent = 'AI đọc tối đa 4.000 ký tự. Bạn rút gọn bài rồi thử lại.';
+      return;
+    }
+    const button = container.querySelector('[data-ai-review]');
+    current.busy = button.disabled = current.input.readOnly = true;
+    status.textContent = 'AI đang đọc bài của bạn…';
+    try {
+      const review = await reviewWriting({ level: unit.level, task: unit.task, context: unit.text.join('\n\n').slice(0, 5000),
+        model: unit.model.slice(0, 3000), draft: text }, current.controller.signal);
+      if (writingHelp !== current) return;
+      aiReview = review;
+      draft = text;
+      recordAttempt(record, unit.id, { draft, aiScore: review.total });
+      for (const fix of review.fixes.slice(0, 5).reverse()) logMistake({ wrong: fix.wrong, right: fix.right, why: fix.whyVi });
+      markStudied();
+      renderUnit(false);
+      container.querySelector('[data-ai-result]').focus();
+    } catch (error) {
+      if (writingHelp !== current) return;
+      status.textContent = learningAIErrorHint(error);
+      if (error?.code === 'access_sign_in_required') {
+        const link = document.createElement('a');
+        Object.assign(link, { href: learningAISignInUrl, target: '_blank', rel: 'noopener', textContent: 'Đăng nhập trong tab mới', className: 'course-back' });
+        status.append(' ', link);
+      }
+    } finally {
+      current.busy = button.disabled = current.input.readOnly = false;
+    }
+  }
+
   function writingExercise(unit) {
     return '<form class="course-paper course-exercise" data-writing><h2>Nhiệm vụ viết</h2><p lang="en">' + html(unit.task) + '</p>' +
       '<label class="course-writing-label" for="literacy-draft">Bản nháp tiếng Anh</label>' +
       '<textarea id="literacy-draft" name="draft" lang="en" spellcheck="true" required rows="8" placeholder="Viết câu trả lời của bạn…" data-enter-submit enterkeyhint="done" aria-describedby="literacy-draft-keys">' + html(draft) + '</textarea>' +
       '<p class="course-draft-status" id="literacy-draft-keys">Enter để đối chiếu bài mẫu · Shift+Enter để xuống dòng</p>' +
       '<p class="course-draft-status" data-draft-status role="status"></p>' +
+      '<div class="course-actions"><button type="button" class="course-button" data-ai-review>Nhận góp ý AI</button><span data-ai-status role="status"></span></div>' +
+      (aiReview ? aiReviewMarkup(aiReview) : '') +
       (writingReviewed ? '<section class="course-writing-review" tabindex="-1" data-review><h3>Một cách viết tham khảo</h3><p lang="en" class="course-preserve-lines">' + html(unit.model) + '</p>' +
         '<h3>Tự kiểm tra bản nháp</h3><ul>' + unit.plan.map(step => '<li>' + html(step) + '</li>').join('') +
         '</ul><p>' + html(unit.review) + '</p></section>' :
         '<details><summary>Gợi ý lập dàn ý</summary><ul>' + unit.plan.map(step => '<li>' + html(step) + '</li>').join('') + '</ul></details>' +
-        '<button type="submit" class="course-button">Lưu và đối chiếu bài mẫu</button>') + '</form>';
+        '<button type="submit" class="course-button course-light">Lưu và đối chiếu bài mẫu</button>') + '</form>';
   }
 
   function renderUnit(focus = true) {
@@ -279,11 +337,14 @@ export function renderLiteracy(container, skill, requestedLevel) {
     } else if (tile) {
       active = literacyUnits.find(unit => unit.id === tile.dataset.unit);
       result = undefined;
+      aiReview = null;
       draft = record[active.id]?.draft || '';
       writingReviewed = Boolean(record[active.id]?.reviewed);
       renderUnit();
     } else if (event.target.closest('[data-literacy-list]')) {
       renderList(true);
+    } else if (event.target.closest('[data-ai-review]')) {
+      void requestAIReview();
     } else if (event.target.closest('[data-retry]')) {
       result = undefined;
       renderUnit();
@@ -303,6 +364,7 @@ export function renderLiteracy(container, skill, requestedLevel) {
       if (result.some(answer => !answer)) { result = undefined; return; }
       const score = active.questions.filter((question, index) => result[index] === question[1][0]).length;
       recordAttempt(record, active.id, { score });
+      markStudied();
       renderUnit(false);
       const scoreNote = container.querySelector('.course-result');
       scoreNote.tabIndex = -1;
@@ -322,6 +384,7 @@ export function renderLiteracy(container, skill, requestedLevel) {
       draft = text.trim();
       writingReviewed = true;
       recordAttempt(record, active.id, { draft, reviewed: true });
+      markStudied();
       renderUnit(false);
       container.querySelector('[data-review]').focus();
     } finally {

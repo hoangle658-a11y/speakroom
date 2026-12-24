@@ -41,7 +41,7 @@ function checkWithAI(value, context) {
   const normalized = normalize(value);
   if (!context.graded && context.examples?.some(item => normalize(item.english) === normalized)) return false;
   if (!normalized) return false;
-  return !context.graded && normalized.split(' ').length <= 5;
+  return !context.graded && normalized.split(' ').length <= 2;
 }
 
 function describeRequest(value, context, mode) {

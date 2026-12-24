@@ -1,19 +1,8 @@
-function lesson(level, id, title, summary, goal, [scenarioEn, scenarioVi], rows, exercises, task, references) {
-  const entries = rows.trim().split('\n').map(line => {
-    const [kind, en, vi, use, example, exampleVi, alternative] = line.split('|').map(part => part.trim());
-    if (!kind || !en || !vi || !use || !example || !exampleVi) throw new Error('Incomplete vocabulary row in ' + id);
-    return { kind, en, vi, use, example, exampleVi, alternative };
-  });
-  return { level, id, title, summary, goal, scenarioEn, scenarioVi, entries, exercises, task, references };
-}
+import { cam, choice, fill, lesson, mw, task } from './vocabulary-helpers.js';
+import { everydayVocabulary } from './vocabulary-everyday.js';
+import { advancedVocabulary } from './vocabulary-advanced.js';
 
-const choice = (prompt, options, answer, explanation) => ({ kind: 'choice', prompt, options, answers: [answer], explanation });
-const fill = (prompt, answers, explanation) => ({ kind: 'text', prompt, answers, explanation });
-const task = (prompt, example, exampleVi, ...checklist) => ({ prompt, example, exampleVi, checklist });
-const cam = (entry, name) => [`Cambridge · ${name ?? entry.replace(/-/g, ' ')}`, `https://dictionary.cambridge.org/dictionary/english/${entry}`];
-const mw = entry => [`Merriam-Webster · ${entry}`, `https://www.merriam-webster.com/dictionary/${encodeURIComponent(entry)}`];
-
-export const vocabularyLessons = [
+const coreLessons = [
   lesson('A1', 'vocab-meet-neighbor', 'Gặp người hàng xóm mới',
     'Giới thiệu tên, chỗ ở và kết thúc cuộc trò chuyện.',
     'Chào một người mới rồi trao đổi hai thông tin đơn giản.',
@@ -283,3 +272,5 @@ phrase | In hindsight, … | Nhìn lại thì… | Dùng để phân biệt suy 
     ], task('Kể lại một sự cố và quyết định đã cứu tình huống trong bốn đến sáu câu. Kết lại bằng điều bạn nhận ra khi nhìn lại.',
       'What began as a power cut turned into an outdoor concert. The turning point came when a singer offered to start without a microphone. We carried the chairs outside, and the plan started to come together. In hindsight, the audience remembered how we adapted more than they remembered the delay.', 'Việc ban đầu là một lần mất điện lại trở thành buổi hòa nhạc ngoài trời. Bước ngoặt đến khi một ca sĩ đề nghị hát mở màn không cần micro. Chúng tôi bê ghế ra ngoài và kế hoạch bắt đầu thành hình. Nhìn lại, khán giả nhớ cách chúng tôi ứng biến hơn là nhớ việc phải chờ.', 'Cho người nghe biết bối cảnh nhanh.', 'Chỉ ra một điểm ngoặt và hệ quả.', 'Tách thời điểm xảy ra khỏi suy ngẫm sau đó.'), [cam('turning-point'), cam('hindsight'), cam('eventually')])
 ];
+
+export const vocabularyLessons = [...coreLessons, ...everydayVocabulary, ...advancedVocabulary];

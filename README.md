@@ -3,6 +3,7 @@
 Speakroom là ứng dụng học tiếng Anh A1–C1 bằng tiếng Việt. Kho GitHub này được tạo từ phiên bản Sites 15, commit `86612687c260f15e8e04d40e929080c3d667fa29`. Giao diện, nội dung học và tài nguyên nằm trong `dist/`. Phần máy chủ nằm trong `server/`, còn `scripts/` chứa lệnh kiểm tra và đóng gói. Git theo dõi cả thư mục `dist/` để bản sao có đủ tệp khôi phục.
 
 - [Kiến trúc, tính năng và nguồn tài nguyên](docs/ARCHITECTURE.md)
+- Sao lưu nhanh: mở **Tiến độ** rồi chọn **Tải bản sao lưu**.
 - [Sao lưu và khôi phục tiến độ từ trình duyệt](docs/PROGRESS-BACKUP.md)
 
 ## Chạy trên máy tính

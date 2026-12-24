@@ -1,3 +1,4 @@
+import { markStudied } from './study-log.js';
 import { grammarExamQuestions } from './grammar-exam-data.js';
 import { extraGrammarExamQuestions } from './grammar-exam-extra.js';
 import { verbExamQuestions } from './exam-verb-questions.js';
@@ -135,6 +136,7 @@ export function getGrammarExamProgress() {
 }
 
 function rememberResult(result) {
+  markStudied();
   recentResults.set(result.id, result);
   try { localStorage.setItem(resultPrefix + result.id, JSON.stringify(result)); } catch {}
   for (const old of listResults().slice(maxResults)) {

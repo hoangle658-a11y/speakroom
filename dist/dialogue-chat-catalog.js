@@ -4,6 +4,7 @@ import { dailyChat } from './dialogue-chat-daily.js';
 import { line } from './dialogue-chat-lines.js';
 import { taskChat } from './dialogue-chat-tasks.js';
 import { decisionChat, streetChat, workChat } from './dialogue-chat-street.js';
+import { upperChat } from './dialogue-chat-upper.js';
 import { extraRoutes } from './dialogue-chat-routes.js';
 
 const bands = {
@@ -62,4 +63,5 @@ function calibrate(lesson) {
 export const chatLessons = [
   ...originalLessons.map(calibrate), ...foundationChat, ...dailyChat, ...taskChat,
   ...streetChat, ...workChat, ...decisionChat,
+  ...upperChat,
 ];

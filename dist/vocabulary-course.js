@@ -1,6 +1,7 @@
 import { escapeHtml, normalizeAnswer } from './grammar.js';
 import { isAnswerEnter } from './answer-keys.js';
 import { mountExpressionHelp } from './expression-help.js';
+import { addVocabulary, markStudied, speakEnglish } from './study-log.js';
 import { vocabularyLessons } from './vocabulary-data.js';
 
 export { vocabularyLessons };
@@ -98,6 +99,7 @@ function entryMarkup(entry) {
   return `<article class="vocabulary-entry grammar-example">
     <span class="vocabulary-kind">${escapeHtml(labels[entry.kind])}</span>
     <h3 lang="en" data-translate data-translation="${escapeHtml(entry.vi)}">${escapeHtml(entry.en)}</h3>
+    <button class="course-back" type="button" data-vocab-speak="${escapeHtml(entry.en)}">Nghe</button>
     <p class="vocabulary-meaning">${escapeHtml(entry.vi)}</p>
     <p class="vocabulary-use">${escapeHtml(entry.use)}</p>
     <div class="vocabulary-example">${translateLine(entry.example, entry.exampleVi)}<p>${escapeHtml(entry.exampleVi)}</p></div>
@@ -105,11 +107,17 @@ function entryMarkup(entry) {
   </article>`;
 }
 
+// Vary where the right answer sits without changing it between visits.
+function rotate(items, by) {
+  const offset = by % items.length;
+  return [...items.slice(offset), ...items.slice(0, offset)];
+}
+
 function exerciseMarkup(exercise, index) {
   const questionId = `vocab-q-${index}`;
   return `<fieldset class="grammar-question" data-vocab-question="${index}">
     <legend class="grammar-question-label" id="${questionId}-label"><span class="grammar-question-number">${index + 1}</span>${escapeHtml(exercise.prompt)}</legend>
-    ${exercise.kind === 'choice' ? `<div class="grammar-options">${exercise.options.map((option, optionIndex) => `<label class="grammar-option">
+    ${exercise.kind === 'choice' ? `<div class="grammar-options">${rotate(exercise.options, index + exercise.prompt.length).map((option, optionIndex) => `<label class="grammar-option">
       <input type="radio" name="${questionId}" value="${escapeHtml(option)}" required>
       <span class="grammar-option-letter" aria-hidden="true">${String.fromCharCode(65 + optionIndex)}</span>
       <span lang="en">${escapeHtml(option)}</span>
@@ -135,6 +143,7 @@ function lessonMarkup(lesson) {
     <section class="grammar-panel" aria-labelledby="vocabulary-entries">
       <h2 id="vocabulary-entries">Từ, cụm từ và cách dùng</h2>
       <div class="vocabulary-entries">${lesson.entries.map(entryMarkup).join('')}</div>
+      <div class="course-actions"><button class="course-button course-light" type="button" data-vocab-review>Thêm cả bài vào Ôn tập</button><span role="status" data-vocab-review-status></span></div>
       ${lesson.references?.length ? `<p class="vocabulary-references">Tra cứu thêm ${lesson.references.map(([label, url]) => `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`).join(' · ')}</p>` : ''}
     </section>
     <section class="grammar-panel" aria-labelledby="vocabulary-practice">
@@ -178,7 +187,9 @@ function checkExercises(form, lesson) {
     feedback.textContent = `${matches ? 'Đúng.' : `Đáp án gợi ý là ${exercise.answers[0]}.`} ${exercise.explanation}`;
   });
   form.querySelector('[data-vocab-score]').textContent = `Đúng ${correct} / ${lesson.exercises.length} câu.`;
+  markStudied();
   if (correct === lesson.exercises.length) {
+    addVocabulary(lesson);
     const completed = readCompleted();
     completed.add(lesson.id);
     try { localStorage.setItem(storageKey, JSON.stringify([...completed])); } catch {}
@@ -244,7 +255,13 @@ export function renderVocabulary(container, requestedLevel) {
   function onClick(event) {
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.hasAttribute('data-vocab-back')) {
+    if (button.dataset.vocabSpeak) {
+      if (!speakEnglish(button.dataset.vocabSpeak)) button.textContent = 'Thiết bị chưa có giọng đọc';
+    } else if (button.hasAttribute('data-vocab-review')) {
+      const added = active ? addVocabulary(active.lesson) : 0;
+      container.querySelector('[data-vocab-review-status]').textContent = added > 0 ? `Đã thêm ${added} thẻ. Mở Ôn tập để luyện.`
+        : added === 0 ? 'Các mục này đã có trong Ôn tập.' : 'Trình duyệt chưa lưu được thẻ.';
+    } else if (button.hasAttribute('data-vocab-back')) {
       showLibrary(true);
     } else if (button.dataset.vocabLevel && levels.some(([level]) => level === button.dataset.vocabLevel)) {
       activeLevel = button.dataset.vocabLevel;

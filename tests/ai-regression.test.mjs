@@ -42,6 +42,8 @@ function tutorTurn(reply, corrected = '') {
   return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(turn) }] } }] };
 }
 
+const tutorJson = value => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
+
 const task = (answer) => ({ level: 'beginner', gradingMode: 'guided_speaking',
   prompt: 'Where are you from?', answer, reference: 'I am from Hanoi.' });
 
@@ -67,8 +69,54 @@ test('model cannot claim accepted when grammar is wrong', async () => {
       explanationVi: 'Thiếu am.' }], 'I am from Hanoi.', answer)) },
   ] } }] }, async () => {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/evaluate', 'POST', task(answer)), env);
-    assert.equal(response.status, 502);
-    assert.equal((await response.json()).error.code, 'invalid_evaluation');
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.accepted, false);
+    assert.equal(body.issues.length, 1);
+  });
+});
+
+test('a silent rewrite is treated as a correction, and overlong feedback is shortened', async () => {
+  const answer = 'I from Hanoi';
+  const result = { ...grade(true, 'none', [], 'I am from Hanoi.', answer), explanationVi: 'Thiếu động từ. '.repeat(200) };
+  await withFakeGemini(tutorJson(result), async () => {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/evaluate', 'POST', task(answer)), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.accepted, false);
+    assert.equal(body.severity, 'minor');
+    assert.equal(body.issues.length, 1);
+    assert.ok(body.explanationVi.length <= 1000);
+  });
+});
+
+test('evaluation sends the conversation around the answer', async () => {
+  const answer = "I'm from Da Nang.";
+  const payload = { ...task(answer), partner: 'Mia · Classmate', nextPrompt: 'What do you study?',
+    scriptedReaction: 'I grew up near there.', history: [{ role: 'assistant', text: 'Hi, I am Mia.' }] };
+  await withFakeGemini(tutorJson(grade(true, 'none', [], answer, answer)), async requests => {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/evaluate', 'POST', payload), env);
+    assert.equal(response.status, 200);
+    const input = JSON.parse(JSON.parse(requests[0].options.body).contents[0].parts[0].text);
+    for (const key of ['partner', 'nextPrompt', 'scriptedReaction', 'history']) assert.deepEqual(input[key], payload[key]);
+  });
+});
+
+test('writing review keeps only corrections that quote the draft', async () => {
+  const review = { scores: { task: 20, organization: 18, language: 17, accuracy: 30 }, summaryVi: 'Bài rõ ý.',
+    strengths: ['“Hi Rob” hợp giọng.'], improved: 'Hi Rob! I will come at five.', nextStepVi: 'Thêm lời cảm ơn.',
+    fixes: [{ wrong: 'I will came', right: 'I will come', whyVi: 'Sau will dùng nguyên mẫu.' },
+      { wrong: 'not in the draft', right: 'x', whyVi: 'Bịa.' }] };
+  const send = payload => handleGeminiLearning(makeRequest('/api/speakroom-ai/writing', 'POST', payload), env);
+  await withFakeGemini(tutorJson(review), async requests => {
+    const response = await send({ level: 'A1', task: 'Reply to Rob.', draft: 'Hi Rob! I will came at five.' });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.fixes.length, 1);
+    assert.equal(body.scores.accuracy, 25);
+    assert.equal(body.total, 80);
+    assert.equal((await send({ level: 'A1', task: 'Reply', draft: 'a'.repeat(4001) })).status, 400);
+    assert.equal(requests.length, 1);
   });
 });
 
@@ -93,7 +141,8 @@ test('AI provider failure cannot be mistaken for passing', async () => {
   try {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/evaluate', 'POST', task('I from Hanoi')), env);
     assert.equal(response.status, 429);
-    assert.equal(calls, 1);
+    // Primary, then the fallback model with its own quota.
+    assert.equal(calls, 2);
   } finally { globalThis.fetch = original; }
 });
 
@@ -115,8 +164,8 @@ test('text generation uses the compatible fallback model once on a transient ser
     assert.equal(response.status, 200);
     assert.equal((await response.json()).accepted, false);
     assert.equal(calls.length, 2);
-    assert.match(calls[0], /gemini-3\.5-flash-lite:generateContent$/);
-    assert.match(calls[1], /gemini-3\.1-flash-lite:generateContent$/);
+    assert.match(calls[0], /gemini-3\.8-flash:generateContent$/);
+    assert.match(calls[1], /gemini-3\.5-flash-lite:generateContent$/);
   } finally { globalThis.fetch = original; }
 });
 
@@ -246,7 +295,9 @@ test('text tutor keeps English even when the learner requests another language',
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
       { level: 'beginner', text, history: [] }), env);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { reply });
+    const body = await response.json();
+    assert.equal(body.reply, reply);
+    assert.equal(body.kind, 'reply');
     const { systemInstruction, contents } = JSON.parse(requests[0].options.body);
     assert.match(systemInstruction.parts[0].text, /must be unmistakably in American English/);
     assert.match(systemInstruction.parts[0].text, /clearly asks how to say something in English/);
@@ -260,7 +311,8 @@ test('text tutor shows only one correction and retry cue before continuing', asy
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
       { level: 'beginner', text: 'My name Lan.', history: [] }), env);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { reply: 'Try saying: My name is Lan.\n\nPlease try again.' });
+    assert.deepEqual(await response.json(), { kind: 'correction', reply: 'Try saying: My name is Lan.\n\nPlease try again.',
+      corrected: 'My name is Lan.', noteVi: '' });
     const { generationConfig } = JSON.parse(requests[0].options.body);
     assert.equal(generationConfig.responseMimeType, 'application/json');
   });
@@ -321,7 +373,7 @@ test('Live ephemeral token uses the v1beta REST setup schema', async () => {
     assert.deepEqual(bidiGenerateContentSetup.inputAudioTranscription, { languageCodes: ['en-US', 'vi-VN'] });
     assert.deepEqual(bidiGenerateContentSetup.outputAudioTranscription, {});
     assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /must be unmistakably in American English/);
-    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /Give only the correction and retry cue in that turn/);
+    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /Wait for a correct attempt before greeting/);
     assert.equal(call.body.liveConnectConstraints, undefined);
   } finally { globalThis.fetch = original; }
 });

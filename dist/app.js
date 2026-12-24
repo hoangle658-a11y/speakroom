@@ -9,6 +9,8 @@ import { chatLessons } from './dialogue-chat-catalog.js';
 import { getSpeakingCourseProgress, renderSpeakingCourse } from './speaking-course.js';
 import { getVocabularyProgress, renderVocabulary } from './vocabulary-course.js';
 import { cefrLevels, getLiteracyProgress, renderCourse, renderLiteracy, renderSources } from './learning-course.js';
+import { getReviewProgress, renderReview } from './review.js';
+import { exportProgress, importProgress, localDate } from './study-log.js';
 import { enableAnswerKeys } from './answer-keys.js';
 
 const voiceItems = [...lessons, ...speakingDrills];
@@ -23,6 +25,7 @@ const icons = {
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2 5.2-2.2Z"/>',
   sparkle: '<path d="M12 2.5a10 10 0 0 0 9.5 9.5 10 10 0 0 0-9.5 9.5A10 10 0 0 0 2.5 12 10 10 0 0 0 12 2.5Z"/>',
   flame: '<path d="M12 22c-4.4 0-7-2.9-7-6.3 0-3 1.7-4.9 3.2-6.7.1 2.3 1.3 3.1 1.3 3.1C12.8 8.8 13.6 5 13 2c4 3 6 7.3 6 11.2C19 18.3 16.2 22 12 22Z"/><path d="M9.3 19.4c-.2-1.8.5-2.6 2.7-4.8 1.8 1.1 2.7 3.1 2.7 4.8"/>',
+  replay: '<path d="M3 12a9 9 0 1 1 3 6.7M3 5v7h7"/>',
   arrow: '<path d="M4.5 12h14m-5-5 5 5-5 5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
@@ -48,7 +51,7 @@ for (const element of document.querySelectorAll('[data-icon]')) {
 
 const main = document.getElementById('main');
 const storageKey = 'speakroom-progress-v1';
-const views = ['course', 'chat', 'voice', 'tutor', 'listen', 'read', 'write', 'vocabulary', 'grammar', 'exam', 'progress', 'sources'];
+const views = ['course', 'chat', 'voice', 'tutor', 'listen', 'read', 'write', 'vocabulary', 'grammar', 'exam', 'review', 'progress', 'sources'];
 const levels = {chat: 'A1', voice: 'beginner'};
 const tracks = {chat: 'everyday', voice: 'everyday'};
 let speakingView = 'dialogue';
@@ -65,10 +68,6 @@ try {
 }
 if (!Array.isArray(progress.history)) progress.history = [];
 
-function localDate(date = new Date()) {
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
-}
-
 function streak() {
   const days = new Set(progress.days);
   const day = new Date();
@@ -83,6 +82,23 @@ function streak() {
 
 function updateStreak() {
   document.getElementById('streak-label').textContent = streak() + ' ngày liên tiếp';
+}
+
+function updateReviewBadge() {
+  const { due } = getReviewProgress();
+  const badge = document.querySelector('[data-review-badge]');
+  badge.hidden = !due;
+  badge.textContent = due > 99 ? '99+' : due;
+  badge.setAttribute('aria-label', due + ' thẻ đến hạn');
+}
+
+function recordStudyDay() {
+  if (!progress.days.includes(localDate())) {
+    progress.days.push(localDate());
+    try { localStorage.setItem(storageKey, JSON.stringify(progress)); } catch {}
+  }
+  updateStreak();
+  updateReviewBadge();
 }
 
 function complete(lesson, mode, result) {
@@ -217,7 +233,9 @@ function renderProgress() {
   const speaking = getSpeakingCourseProgress();
   const { reading, writing } = getLiteracyProgress();
   const completed = ({ completed, total }, label) => completed + '/' + total + ' ' + label;
+  const review = getReviewProgress();
   const courses = [
+    ['review', 'Ôn tập', 'replay', review.due + ' thẻ đến hạn, ' + review.mastered + '/' + review.total + ' thẻ đã thuộc'],
     ['listen', 'Luyện nghe', 'headphones', completed(getListeningCourseProgress(), 'bài đã nộp')],
     ['read', 'Luyện đọc', 'book', completed(reading, 'bài đọc hiểu đã nộp')],
     ['write', 'Luyện viết', 'clipboard', completed(writing, 'bài đã đối chiếu bài mẫu')],
@@ -248,7 +266,35 @@ function renderProgress() {
       return '<li><strong>' + escapeHtml(lesson?.title || mode) + '</strong><span>' + mode + ' · ' + escapeHtml(item.date) + '</span>' +
         '<span>Khớp ý lần đầu ' + escapeHtml(item.firstPass) + '/' + escapeHtml(item.turns) + ' (' + escapeHtml(item.rate) + '%)' +
         (item.mode === 'voice' && Number.isInteger(item.score) ? ' · AI ' + item.score + '/100' : '') + '</span></li>';
-    }).join('') + '</ul>' : '<p>Kết quả sẽ xuất hiện sau khi bạn hoàn thành bài luyện.</p>') + '</section>';
+    }).join('') + '</ul>' : '<p>Kết quả sẽ xuất hiện sau khi bạn hoàn thành bài luyện.</p>') + '</section>' +
+    '<section class="progress-list"><h2>Sao lưu tiến độ</h2><p>Tiến độ nằm trong trình duyệt này. Tải tệp về để giữ lại hoặc chuyển sang máy khác. Khi khôi phục, dữ liệu trong tệp thay cho dữ liệu cùng loại đang có.</p>' +
+    '<div class="backup-actions"><button type="button" class="course-button" data-backup-save>Tải bản sao lưu</button>' +
+    '<label class="course-button course-light">Khôi phục từ tệp<input type="file" accept="application/json,.json" data-backup-file></label></div>' +
+    '<p role="status" data-backup-status></p></section>';
+  main.onclick = event => {
+    if (!event.target.closest('[data-backup-save]')) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([exportProgress()], { type: 'application/json' }));
+    link.download = 'speakroom-progress-' + localDate() + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    main.querySelector('[data-backup-status]').textContent = 'Đã tạo tệp sao lưu.';
+  };
+  main.querySelector('[data-backup-file]').onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    const status = main.querySelector('[data-backup-status]');
+    if (!confirm('Khôi phục sẽ thay tiến độ hiện tại bằng dữ liệu trong tệp. Tiếp tục?')) {
+      event.target.value = '';
+      return;
+    }
+    try {
+      importProgress(await file.text());
+      location.reload();
+    } catch {
+      status.textContent = 'Tệp này không phải bản sao lưu Speakroom hợp lệ.';
+    }
+  };
 }
 
 function route(scroll = false) {
@@ -271,13 +317,17 @@ function route(scroll = false) {
   else if (view === 'read' || view === 'write') cleanupView = renderLiteracy(main, view, requestedLevel);
   else if (view === 'vocabulary') cleanupView = renderVocabulary(main, requestedLevel);
   else if (view === 'sources') cleanupView = renderSources(main, requestedLevel);
+  else if (view === 'review') cleanupView = renderReview(main);
   else if (view === 'progress') renderProgress();
   else cleanupView = renderPractice(view, requestedLevel);
+  updateReviewBadge();
   if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 enableAnswerKeys();
+window.addEventListener('speakroom:studied', recordStudyDay);
 updateStreak();
+updateReviewBadge();
 route();
 window.addEventListener('hashchange', () => route(true));
 

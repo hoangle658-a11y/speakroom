@@ -1,3 +1,4 @@
+import { markStudied } from './study-log.js';
 import { grammarTopics } from './grammar-data.js';
 import { grammarReferences } from './grammar-application-bank.js';
 import { isAnswerEnter } from './answer-keys.js';
@@ -31,6 +32,7 @@ function readScores() {
 }
 
 function saveScore(topic, score) {
+  markStudied();
   scores[topic.id] = Math.max(scores[topic.id] || 0, score);
   try { localStorage.setItem(storageKey, JSON.stringify(scores)); } catch {}
 }

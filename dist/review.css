@@ -1,0 +1,35 @@
+.review-stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 16px; color: var(--muted); font-size: .9rem; }
+.review-stats p { margin: 0; }
+.review-stats strong { color: var(--deep); font-size: 1.5rem; margin-right: 4px; font-variant-numeric: tabular-nums; }
+.review-notebook { margin-top: 16px; }
+.review-notebook ul { list-style: none; margin: 0; padding: 0; }
+.review-notebook li { padding: 14px 0; border-top: 1px solid var(--line); }
+.review-notebook li p { margin: 0 0 4px; }
+.review-notebook del { color: #8a4a38; }
+.review-meta { color: var(--muted); font-size: .85rem; }
+.review-notebook .course-back { margin: 0 0 0 10px; }
+.review-card { max-width: 720px; }
+.course-paper .review-front { font-size: 1.3rem; font-weight: 700; line-height: 1.45; }
+.course-exercise.review-card textarea { min-height: 76px; margin-bottom: 12px; }
+.review-answer { margin: 0 0 16px; padding: 14px; background: #f2f6ee; border-radius: 9px; }
+.course-paper .review-back { font-size: 1.15rem; font-weight: 700; color: #224a32; }
+.nav-badge { margin-left: auto; min-width: 22px; padding: 2px 6px; border-radius: 99px; background: var(--forest); color: #fff; font-size: 11px; text-align: center; }
+.nav-badge[hidden] { display: none; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.backup-actions label { cursor: pointer; }
+.backup-actions input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.backup-actions label:focus-within { outline: 3px solid #608d46; outline-offset: 4px; }
+.writing-fixes { list-style: none; padding: 0; margin: 0; }
+.writing-fixes li { padding: 10px 0; border-top: 1px solid #dbe5d3; }
+.writing-fixes li p { margin: 0 0 3px; }
+.writing-fixes del, .spr-ai-issues del { color: #8a4a38; }
+.live-extra { margin-top: 8px; padding-top: 7px; border-top: 1px solid #d3dfca; color: #3d5a48; }
+.live-line .live-extra p { font-size: 12.5px; margin-top: 4px; }
+.live-extra button { min-height: 32px; margin: 2px 12px 0 0; padding: 0; border: 0; background: none; color: #2f5a40; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.live-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-extra .live-ideas button { margin: 4px 0 0; padding: 6px 10px; border: 1px solid #b7c9ab; border-radius: 9px; background: #fff; text-align: left; text-decoration: none; font-weight: 600; }
+.live-extra button:focus-visible { outline: 2px solid #618b50; outline-offset: 2px; }
+.live-fields input { width: 100%; min-height: 43px; padding: 0 10px; border: 1px solid #39594a; border-radius: 10px; background: #f3f6ec; color: #283c2e; font-size: 16px; }
+@media (max-width: 650px) { .nav a { position: relative; } .nav-badge { position: absolute; top: 2px; right: 12%; } }
+[data-ai-result] { margin-top: 12px; }
+.sidebar { overflow-x: hidden; }

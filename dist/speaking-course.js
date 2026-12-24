@@ -1,4 +1,5 @@
 import { escapeHtml as text } from './grammar.js';
+import { markStudied } from './study-log.js';
 import { openPractice } from './practice.js';
 import { speakingCourse, speakingFormats, speakingLevels, speakingSources } from './speaking-course-data.js';
 import { speakingClips } from './speaking-course-media.js';
@@ -213,6 +214,7 @@ export function renderSpeakingCourse(container, requestedLevel) {
       }
       if (event.target.closest('[data-spc-done]')) {
         learned.add(lesson.id);
+        markStudied();
         try { localStorage.setItem(progressKey, JSON.stringify([...learned])); } catch {}
         dialog.close();
         draw();

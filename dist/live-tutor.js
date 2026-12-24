@@ -51,13 +51,27 @@ if (typeof AudioWorkletProcessor !== 'undefined') {
   registerProcessor(CAPTURE_PROCESSOR, MicrophoneProcessor);
 }
 
+// The AudioWorklet scope evaluates this module too, so the page-only helpers load separately.
+let logMistake = () => {}, markStudied = () => {}, recentMistakes = () => [], speakEnglish = () => false;
+if (typeof document !== 'undefined') import('./study-log.js').then(log => {
+  ({ logMistake, markStudied, recentMistakes, speakEnglish } = log);
+}).catch(() => {});
+
 const scenarioOptions = [
   ['', 'Trò chuyện tự do'],
   ['You are a new classmate. Ask the learner to invent a nickname and a hometown for their character, then talk about interests and an imaginary daily routine.', 'Làm quen và giới thiệu'],
   ['Role-play as a barista helping the learner order a drink, ask about options and pay.', 'Gọi món ở quán cà phê'],
   ['Role-play as a traveler who needs help finding the train station.', 'Hỏi và chỉ đường'],
   ['Role-play as a newly arriving or long-stay hotel guest. The learner works at reception.', 'Nhà hàng & khách sạn'],
-  ['Role-play as an interviewer for a project coordinator job.', 'Phỏng vấn xin việc']
+  ['Role-play as an interviewer for a project coordinator job.', 'Phỏng vấn xin việc'],
+  ['Role-play as a doctor at a walk-in clinic. The learner invents mild symptoms. Ask when they started and explain simple next steps.', 'Đi khám bệnh'],
+  ['Role-play as a landlord showing a small apartment. The learner asks about rent, deposit, noise and repairs.', 'Thuê nhà'],
+  ['Role-play as a store clerk. The learner wants to return a faulty item but has lost the receipt.', 'Đổi trả hàng'],
+  ['Role-play as a coworker in a project meeting. The deadline has moved up and you must agree on what to cut.', 'Họp và thương lượng công việc'],
+  ['Role-play as an airline agent. The learner missed a connection and needs a new flight and a place to stay.', 'Sự cố ở sân bay'],
+  ['Have a friendly debate about everyday technology, cities or work. Take the opposite side politely and ask for reasons and examples.', 'Tranh luận thân thiện'],
+  ['Help the learner tell one story from their life or imagination. Ask about what happened, how it felt and what changed.', 'Kể một câu chuyện'],
+  ['custom', 'Chủ đề của bạn…']
 ];
 
 const api = name => new URL(`./api/speakroom-ai/${name}`, import.meta.url);
@@ -177,10 +191,11 @@ export function renderLiveTutor(container, { openGuided } = {}) {
           <div class="live-fields">
             <label>Trình độ
               <select data-live-level>
-                <option value="beginner">Cơ bản</option><option value="intermediate">Trung cấp</option><option value="advanced">Nâng cao</option>
+                <option value="A1">A1 · Mới bắt đầu</option><option value="A2">A2 · Cơ bản</option><option value="B1">B1 · Trung cấp</option><option value="B2">B2 · Khá</option><option value="C1">C1 · Nâng cao</option>
               </select>
             </label>
             <label>Tình huống<select data-live-scenario></select></label>
+            <label data-live-topic-field hidden>Bạn muốn nói về gì?<input data-live-topic maxlength="200" placeholder="Ví dụ: giới thiệu món phở cho khách nước ngoài"></label>
           </div>
           <p class="live-notice">Gemini xử lý âm thanh và tin nhắn bạn gửi. Hãy dùng tên và thông tin giả khi nhập vai.</p>
           <div class="live-actions">
@@ -222,6 +237,16 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   const input = root.querySelector('[data-live-text]');
   const submit = form.querySelector('[type="submit"]');
   for (const [value, label] of scenarioOptions) scenario.add(new Option(label, value));
+  const topic = root.querySelector('[data-live-topic]');
+  const topicField = root.querySelector('[data-live-topic-field]');
+  try { level.value = localStorage.getItem('speakroom-tutor-level')?.replaceAll('"', '') || 'A1'; } catch {}
+  if (!level.value) level.value = 'A1';
+
+  function scenarioText() {
+    if (scenario.value !== 'custom') return scenario.value;
+    const idea = topic.value.trim();
+    return idea ? 'Talk about or role-play the topic the learner chose: ' + idea : '';
+  }
 
   if (openGuided) root.querySelector('[data-live-guided]').addEventListener('click', event => {
     event.preventDefault();
@@ -253,7 +278,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       })).filter(entry => entry.text);
     return {
       prompt: history.findLast(entry => entry.role === 'assistant')?.text || 'Continue this English conversation with the learner.',
-      scenario: scenario.value,
+      scenario: scenarioText(),
       level: level.value,
       history,
     };
@@ -268,7 +293,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     start.hidden = Boolean(session);
     start.disabled = !available || textChatBusy || checkingAvailability;
     retry.disabled = textChatBusy || checkingAvailability;
-    level.disabled = scenario.disabled = Boolean(session) || textChatBusy;
+    level.disabled = scenario.disabled = topic.disabled = Boolean(session) || textChatBusy;
     end.hidden = !session;
     end.textContent = session?.ready ? 'Kết thúc' : 'Hủy';
     mute.hidden = !session?.ready || Boolean(session?.closing);
@@ -368,6 +393,59 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     row.toggleAttribute('data-live-draft', draft);
     empty.hidden = true;
     if (atEnd) lines.scrollTop = lines.scrollHeight;
+  }
+
+  function showTutorNotes(row, { reply, replyVi, better, noteVi, ideas }) {
+    const extra = document.createElement('div');
+    extra.className = 'live-extra';
+    const add = (label, text, lang) => {
+      const line = document.createElement('p');
+      const name = document.createElement('strong');
+      name.textContent = label + ' ';
+      const content = document.createElement('span');
+      content.lang = lang;
+      content.textContent = text;
+      line.append(name, content);
+      extra.append(line);
+      return line;
+    };
+    const addButton = (parent, label, action) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', action);
+      parent.append(button);
+      return button;
+    };
+    if (better) add('Tự nhiên hơn:', better, 'en');
+    if (noteVi) add('Vì sao:', noteVi, 'vi');
+    const listen = addButton(extra, 'Nghe', () => {
+      if (!speakEnglish(reply.replace(/\n+Please try again\.$/, ''))) listen.textContent = 'Thiết bị chưa có giọng đọc';
+    });
+    if (replyVi) {
+      const translation = add('Nghĩa:', replyVi, 'vi');
+      translation.hidden = true;
+      const toggle = addButton(extra, 'Dịch', () => {
+        translation.hidden = !translation.hidden;
+        toggle.setAttribute('aria-expanded', String(!translation.hidden));
+      });
+      toggle.setAttribute('aria-expanded', 'false');
+      extra.append(translation);
+    }
+    if (ideas.length) {
+      add('Gợi ý trả lời:', '', 'vi');
+      const choices = document.createElement('div');
+      choices.className = 'live-ideas';
+      choices.lang = 'en';
+      for (const idea of ideas) addButton(choices, idea, () => {
+        if (textChatBusy) return;
+        input.value = idea;
+        input.focus();
+      });
+      extra.append(choices);
+    }
+    row.append(extra);
+    lines.scrollTop = lines.scrollHeight;
   }
 
   function newSpeech(current, start) {
@@ -550,7 +628,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       }, 32_000);
       ai = await learningAI;
       const grant = await ai.requestTutorToken({
-        level: level.value, scenario: scenario.value || undefined,
+        level: level.value, scenario: scenarioText() || undefined, mistakes: recentMistakes(),
       }, current.request.signal);
       if (session !== current) return;
       if (typeof grant?.token !== 'string' || !grant.token || typeof grant.model !== 'string' || !grant.model) {
@@ -596,8 +674,16 @@ export function renderLiveTutor(container, { openGuided } = {}) {
 
   start.addEventListener('click', begin);
   retry.addEventListener('click', checkAvailability);
-  level.addEventListener('change', resetConversation);
-  scenario.addEventListener('change', resetConversation);
+  level.addEventListener('change', () => {
+    try { localStorage.setItem('speakroom-tutor-level', JSON.stringify(level.value)); } catch {}
+    resetConversation();
+  });
+  scenario.addEventListener('change', () => {
+    topicField.hidden = scenario.value !== 'custom';
+    if (!topicField.hidden) topic.focus();
+    resetConversation();
+  });
+  topic.addEventListener('change', resetConversation);
   end.addEventListener('click', () => {
     const current = session;
     if (!current?.ready || !current.sentAudio) {
@@ -646,16 +732,19 @@ export function renderLiveTutor(container, { openGuided } = {}) {
         if (expressionHelp?.needsHelp() && await expressionHelp.intercept()) return;
         if (disposed || input.value !== draft) return;
         setStatus('Gia sư đang suy nghĩ…', 'connecting');
-        const context = { level: level.value, scenario: scenario.value || undefined, text, history: textChatHistory.slice(-12) };
+        const context = { level: level.value, scenario: scenarioText() || undefined, text, history: textChatHistory.slice(-24), mistakes: recentMistakes() };
         ai = await learningAI;
-        const reply = await ai.chatWithTutor(context, availabilityRequest.signal);
+        const answer = await ai.chatWithTutor(context, availabilityRequest.signal);
         if (disposed) return;
         showLine(newLine('learner'), text);
         const tutorLine = newLine('tutor');
-        showLine(tutorLine, reply);
+        showLine(tutorLine, answer.reply);
+        showTutorNotes(tutorLine.parentElement, answer);
+        if (answer.kind === 'correction') logMistake({ wrong: text, right: answer.corrected, why: answer.noteVi });
+        markStudied();
         tutorLine.parentElement.setAttribute('data-live-final', '');
-        textChatHistory.push({ role: 'user', text }, { role: 'model', text: reply.slice(0, 500) });
-        if (textChatHistory.length > 12) textChatHistory.splice(0, textChatHistory.length - 12);
+        textChatHistory.push({ role: 'user', text }, { role: 'model', text: answer.reply.slice(0, 700) });
+        if (textChatHistory.length > 24) textChatHistory.splice(0, textChatHistory.length - 24);
         if (input.value === draft) {
           expressionHelp?.reset();
           input.value = '';
@@ -692,6 +781,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
 
   return () => {
     disposed = true;
+    window.speechSynthesis?.cancel();
     window.removeEventListener('pagehide', handlePageHide);
     stop();
     expressionHelp?.dispose();

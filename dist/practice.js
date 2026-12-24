@@ -2,6 +2,7 @@ import { voiceClips } from './voice-clips.js';
 import { gradeOpenAnswer, learningAIErrorHint, learningAISignInUrl } from './learning-ai.js';
 import { monitorPracticeSilence, practiceSilenceMs } from './practice-silence.js';
 import { mountExpressionHelp } from './expression-help.js';
+import { logMistake } from './study-log.js';
 
 const listeningMessage = 'Đang nghe. Ngừng khoảng 5 giây để tự gửi hoặc bấm Gửi ngay.';
 const speakingIssueLabels = {
@@ -117,7 +118,7 @@ export const openPractice = (() => {
               <div class="spr-feed" role="log" aria-label="Lượt trao đổi">
                 <p class="spr-mobile-intro">${escapeHtml(lesson.intro)}</p>
                 <p class="spr-start">Bôi đen hoặc nhấn giữ từ tiếng Anh, rồi chọn Dịch.</p>
-                <p class="spr-start">${voiceMode ? 'Sửa lỗi trong câu trả lời trước khi sang lượt tiếp theo.' : 'Phản hồi theo ý chính của bài mẫu.'}</p>
+                <p class="spr-start">AI sửa lỗi ngay trong từng câu. Sửa xong bạn mới sang lượt tiếp theo.</p>
               </div>
             </div>
             <footer class="spr-footer"></footer>
@@ -194,6 +195,13 @@ export const openPractice = (() => {
       fitDraft();
     }
 
+    function recentTurns() {
+      return [...feed.querySelectorAll('.spr-turn .spr-prompt, .spr-turn .spr-user-bubble')].slice(-6).map(node => ({
+        role: node.matches('.spr-user-bubble') ? 'learner' : 'assistant',
+        text: node.textContent.trim().slice(0, 320),
+      })).filter(item => item.text);
+    }
+
     function clearComposerHelp() {
       composerHelp?.controller.abort();
       composerHelp = null;
@@ -239,10 +247,7 @@ export const openPractice = (() => {
             prompt: turn.prompt,
             scenario: lesson.intro,
             level: lesson.cefr ?? lesson.level,
-            history: [...feed.querySelectorAll('.spr-turn .spr-prompt, .spr-turn .spr-user-bubble')].slice(-6).map(node => ({
-              role: node.matches('.spr-user-bubble') ? 'learner' : 'assistant',
-              text: node.textContent,
-            })),
+            history: recentTurns(),
             examples: examples(turn).map(item => ({ english: item.en, vietnamese: item.vi })),
           }),
           speak: (english, button) => { if (canUseHelp()) speak(english, button); },
@@ -731,8 +736,9 @@ export const openPractice = (() => {
             <dt>Câu đã sửa</dt><dd lang="en">${escapeHtml(grade.corrected)}</dd>
             <dt>Cách nói tự nhiên hơn</dt><dd lang="en">${escapeHtml(grade.natural)}</dd></dl>
           ${grade.issues.length ? `<ul class="spr-ai-issues">${grade.issues.map(issue =>
-            `<li><strong>${speakingIssueLabels[issue.category]}</strong> · ${escapeHtml(issue.explanationVi)}</li>`).join('')}</ul>` : ''}
+            `<li><strong>${speakingIssueLabels[issue.category]}</strong> ${issue.wrong && issue.fix ? ` · <span lang="en"><del>${escapeHtml(issue.wrong)}</del> → <strong>${escapeHtml(issue.fix)}</strong></span>` : ''}<br>${escapeHtml(issue.explanationVi)}</li>`).join('')}</ul>` : ''}
           <p>${escapeHtml(grade.explanationVi)}</p>
+          ${grade.tipVi ? `<p><strong>Mẹo dùng lại</strong> ${escapeHtml(grade.tipVi)}</p>` : ''}
           ${needsCorrection ? action('listen-correction', 'Nghe câu đã sửa', 'sound') : ''}
         </details>` : ''}
         ${feedback.hint ? `<div class="spr-feedback" role="status">
@@ -792,10 +798,15 @@ export const openPractice = (() => {
         updateMicAvailability();
         setStatus('Đang kiểm tra ngữ pháp, từ vựng và cấu trúc…');
         try {
-          const ai = await gradeOpenAnswer({ prompt: turn.prompt, answer: response, level: lesson.level,
-            scenario: lesson.intro, reference: turn.answer, gradingMode: 'guided_speaking', signal: controller.signal });
+          const ai = await gradeOpenAnswer({ prompt: turn.prompt, answer: response, level: lesson.cefr ?? lesson.level,
+            scenario: lesson.intro, reference: turn.answer, gradingMode: 'guided_speaking', signal: controller.signal,
+            partner: lesson.partner, history: recentTurns(),
+            // The reaction has to fit the scripted line that follows it.
+            nextPrompt: (followup?.next ?? turns[currentIndex + 1])?.prompt,
+            scriptedReaction: followup?.en ?? turn.react });
+          if (!ai.accepted) logMistake({ wrong: ai.original, right: ai.corrected, why: ai.issues[0]?.explanationVi || ai.explanationVi });
           feedback = {
-            ai, matched: ai.accepted, en: ai.reaction, hint: ai.accepted ? '' : turn.hint,
+            ai, matched: ai.accepted, en: ai.reaction, vi: ai.reactionVi, hint: ai.accepted ? '' : turn.hint,
           };
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -814,7 +825,6 @@ export const openPractice = (() => {
       }
       if (controller.signal.aborted || !dialog.open) return;
       if (feedback.matched && followup) {
-        feedback = { ...feedback, en: followup.en, vi: followup.vi };
         if (currentIndex + 1 < turns.length) turns[currentIndex + 1] = followup.next;
       }
       const reply = { text: response, feedback };
