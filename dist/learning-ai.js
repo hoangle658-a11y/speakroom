@@ -126,6 +126,12 @@ export async function chatWithTutor(request, signal) {
   throw Object.assign(new Error('Tutor response format'), { code: 'invalid_provider_response' });
 }
 
+export async function translateToVietnamese(text, signal) {
+  const result = await postJson('translate', { text }, signal);
+  if (typeof result?.translation === 'string' && result.translation.trim()) return result.translation;
+  throw Object.assign(new Error('Translation response format'), { code: 'invalid_provider_response' });
+}
+
 export async function reviewWriting(request, signal) {
   const result = await postJson('writing', request, signal);
   const scored = ['task', 'organization', 'language', 'accuracy'].every(key => Number.isInteger(result?.scores?.[key]));

@@ -395,3 +395,29 @@ test('Gemini token unavailable is never silently presented as a working voice se
     assert.equal((await response.json()).error.code, 'provider_model_unavailable');
   } finally { globalThis.fetch = original; }
 });
+
+test('voice captions can be translated on demand with the light model first', async () => {
+  const send = payload => handleGeminiLearning(makeRequest('/api/speakroom-ai/translate', 'POST', payload), env);
+  await withFakeGemini(tutorJson({ translation: 'Bạn xem phim đó chưa?' }), async requests => {
+    const response = await send({ text: 'Have you seen that movie?' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { translation: 'Bạn xem phim đó chưa?' });
+    assert.match(requests[0].url, /gemini-3\.5-flash-lite:generateContent$/);
+    assert.equal((await send({ text: ' ' })).status, 400);
+    assert.equal(requests.length, 1);
+  });
+  await withFakeGemini(tutorJson({}), async () => assert.equal((await send({ text: 'Hi' })).status, 502));
+});
+
+test('tutor translates on request in text and voice', async () => {
+  await withFakeGemini(tutorTurn('Bạn khỏe không?'), async requests => {
+    const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
+      { level: 'A1', text: 'dịch câu đó', history: [{ role: 'model', text: 'How are you?' }] }), env);
+    assert.equal((await response.json()).reply, 'Bạn khỏe không?');
+    assert.match(requests[0].options.body, /natural Vietnamese translation of exactly that sentence/);
+  });
+  await withFakeGemini({ name: 'auth_tokens/test' }, async requests => {
+    await handleGeminiLearning(makeRequest('/api/speakroom-ai/live-token', 'POST', { level: 'A1' }), env);
+    assert.match(requests[0].options.body, /natural Vietnamese translation of exactly that sentence/);
+  });
+});

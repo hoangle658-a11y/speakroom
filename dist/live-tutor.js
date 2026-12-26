@@ -448,6 +448,47 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     lines.scrollTop = lines.scrollHeight;
   }
 
+  // Voice captions arrive without a translation, so request one only when the learner wants it.
+  function addTranslateButton(line) {
+    const extra = document.createElement('div');
+    extra.className = 'live-extra';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.textContent = 'Dịch';
+    toggle.setAttribute('aria-expanded', 'false');
+    const translation = document.createElement('p');
+    translation.lang = 'vi';
+    translation.hidden = true;
+    extra.append(toggle, translation);
+    line.parentElement.append(extra);
+    let translated = '';
+    const show = visible => {
+      translation.hidden = !visible;
+      toggle.setAttribute('aria-expanded', String(visible));
+    };
+    toggle.addEventListener('click', async () => {
+      const text = line.textContent.trim().slice(0, 4000);
+      if (!text || toggle.disabled) return;
+      if (!translation.hidden && translated === text) return show(false);
+      if (translated === text) return show(true);
+      toggle.disabled = true;
+      toggle.textContent = 'Đang dịch…';
+      let ai;
+      try {
+        ai = await learningAI;
+        translation.textContent = 'Nghĩa: ' + await ai.translateToVietnamese(text, availabilityRequest.signal);
+        translated = text;
+      } catch (error) {
+        translated = '';
+        translation.textContent = ai?.learningAIErrorHint(error) || 'Chưa dịch được. Bạn có thể thử lại.';
+      }
+      toggle.disabled = false;
+      toggle.textContent = 'Dịch';
+      show(true);
+      translation.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
   function newSpeech(current, start) {
     const speech = { start, end: null, lastOffset: null, line: newLine('learner', true), text: '', complete: false, detected: false };
     current.speechTurns.push(speech);
@@ -513,7 +554,10 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   function addTutorTranscript(current, transcription, interrupted) {
     if (!transcription) return;
     if (typeof transcription.text === 'string' && transcription.text) {
-      current.tutorLine ||= newLine('tutor');
+      if (!current.tutorLine) {
+        current.tutorLine = newLine('tutor');
+        addTranslateButton(current.tutorLine);
+      }
       showLine(current.tutorLine, appendTranscript(current.tutorLine.textContent, transcription.text), {
         language: transcription.languageCode,
       });

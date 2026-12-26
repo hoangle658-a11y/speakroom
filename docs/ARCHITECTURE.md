@@ -44,6 +44,7 @@ Worker trong `server/gemini-learning.mjs` kiểm tra phương thức và nguồn
 | `POST /api/speakroom-ai/express` | Xác định câu trả lời thật, câu cần hỏi lại hoặc yêu cầu gợi ý. Nhận bản nháp, câu hỏi, trình độ và tối đa sáu lượt gần đây. Bài có điểm gửi cờ `graded`, còn đáp án chính thức được giữ trong bài |
 | `POST /api/speakroom-ai/chat` | Trả lời bằng chữ, nhận tối đa 24 tin trước đó và 6 lỗi gần đây. Trả thêm lời giải thích, bản dịch, cách nói tự nhiên hơn và gợi ý trả lời |
 | `POST /api/speakroom-ai/writing` | Chấm bản nháp viết theo bốn tiêu chí, trích lỗi từ bài và đưa bước sửa tiếp theo |
+| `POST /api/speakroom-ai/translate` | Dịch một lời của gia sư trong phiên nói sang tiếng Việt khi người học bấm **Dịch**. Ưu tiên `gemini-3.5-flash-lite`, dự phòng bằng `gemini-3.8-flash` |
 | `POST /api/speakroom-ai/live-token` | Cấp mã dùng một lần để trình duyệt mở Gemini Live. Worker giữ khóa API dài hạn |
 
 Biến môi trường `GEMINI_API_KEY` và `GEMINI_FREE_TIER_CONFIRMED` được quản lý ở môi trường chạy. Mã chọn `gemini-3.8-flash` cho chấm bài, gợi ý, góp ý bài viết và chat chữ, cùng `gemini-3.8-live` cho hội thoại bằng giọng nói. Khi mô hình chính quá 13 giây, hết hạn mức hoặc gặp lỗi máy chủ, Worker thử một lần với `gemini-3.5-flash-lite`. Tổng thời gian chờ là 22 giây. Bước chấm nhận thêm lượt trước, tên nhân vật, câu kịch bản kế tiếp và phản ứng gốc để nhân vật đáp đúng điều người học vừa nói. Tuyến trạng thái báo cấu hình của Worker. Dùng một lượt chấm, một tin nhắn và một phiên thoại thật để xác nhận từng đường gọi Gemini.
