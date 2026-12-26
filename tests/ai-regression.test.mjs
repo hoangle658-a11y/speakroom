@@ -288,7 +288,7 @@ test('tutor text input is available independently of the voice session', () => {
   assert.match(source, /if \(!current\) \{[\s\S]+?await ai\.chatWithTutor\(/);
 });
 
-test('text tutor keeps English even when the learner requests another language', async () => {
+test('tutor leads in English and speaks only English and Vietnamese', async () => {
   const text = 'Bonjour ! Réponds-moi en français.';
   const reply = 'Hi! We can practice English together. How are you today?';
   await withFakeGemini(tutorTurn(reply), async requests => {
@@ -299,7 +299,8 @@ test('text tutor keeps English even when the learner requests another language',
     assert.equal(body.reply, reply);
     assert.equal(body.kind, 'reply');
     const { systemInstruction, contents } = JSON.parse(requests[0].options.body);
-    assert.match(systemInstruction.parts[0].text, /must be unmistakably in American English/);
+    assert.match(systemInstruction.parts[0].text, /speak only American English and Vietnamese/);
+    assert.match(systemInstruction.parts[0].text, /When the learner answers in Vietnamese, treat it as a real answer/);
     assert.match(systemInstruction.parts[0].text, /clearly asks how to say something in English/);
     assert.equal(contents[0].parts[0].text, text);
   });
@@ -372,7 +373,8 @@ test('Live ephemeral token uses the v1beta REST setup schema', async () => {
     assert.equal(bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
     assert.deepEqual(bidiGenerateContentSetup.inputAudioTranscription, { languageCodes: ['en-US', 'vi-VN'] });
     assert.deepEqual(bidiGenerateContentSetup.outputAudioTranscription, {});
-    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /must be unmistakably in American English/);
+    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /speak only American English and Vietnamese/);
+    assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /When the learner answers in Vietnamese, treat it as a real answer/);
     assert.match(bidiGenerateContentSetup.systemInstruction.parts[0].text, /Wait for a correct attempt before greeting/);
     assert.equal(call.body.liveConnectConstraints, undefined);
   } finally { globalThis.fetch = original; }
@@ -414,10 +416,10 @@ test('tutor translates on request in text and voice', async () => {
     const response = await handleGeminiLearning(makeRequest('/api/speakroom-ai/chat', 'POST',
       { level: 'A1', text: 'dịch câu đó', history: [{ role: 'model', text: 'How are you?' }] }), env);
     assert.equal((await response.json()).reply, 'Bạn khỏe không?');
-    assert.match(requests[0].options.body, /natural Vietnamese translation of exactly that sentence/);
+    assert.match(requests[0].options.body, /translate exactly that sentence, or your own previous message/);
   });
   await withFakeGemini({ name: 'auth_tokens/test' }, async requests => {
     await handleGeminiLearning(makeRequest('/api/speakroom-ai/live-token', 'POST', { level: 'A1' }), env);
-    assert.match(requests[0].options.body, /natural Vietnamese translation of exactly that sentence/);
+    assert.match(requests[0].options.body, /translate exactly that sentence, or your own previous message/);
   });
 });

@@ -35,3 +35,10 @@ test('backup restores learning data and rejects other files without writing', ()
   log.importProgress(backup);
   assert.equal(log.readReview().length, 1);
 });
+
+test('language detection separates Vietnamese from English with Vietnamese names', async () => {
+  const { isVietnamese } = await import('../dist/study-log.js');
+  assert.equal(isVietnamese('Câu đó nghĩa là gì vậy?'), true);
+  assert.equal(isVietnamese('Do you like phở for breakfast?'), false);
+  assert.equal(isVietnamese(''), false);
+});

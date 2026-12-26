@@ -52,9 +52,9 @@ if (typeof AudioWorkletProcessor !== 'undefined') {
 }
 
 // The AudioWorklet scope evaluates this module too, so the page-only helpers load separately.
-let logMistake = () => {}, markStudied = () => {}, recentMistakes = () => [], speakEnglish = () => false;
+let logMistake = () => {}, markStudied = () => {}, recentMistakes = () => [], speakBilingual = () => false, isVietnamese = () => false;
 if (typeof document !== 'undefined') import('./study-log.js').then(log => {
-  ({ logMistake, markStudied, recentMistakes, speakEnglish } = log);
+  ({ logMistake, markStudied, recentMistakes, speakBilingual, isVietnamese } = log);
 }).catch(() => {});
 
 const scenarioOptions = [
@@ -179,7 +179,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     <section class="live-tutor" aria-labelledby="live-tutor-title">
       <header class="welcome">
         <h1 id="live-tutor-title">Gia sư AI</h1>
-        <p>Trò chuyện tiếng Anh bằng giọng nói hoặc tin nhắn và nhận góp ý trong lúc luyện.</p>
+        <p>Trò chuyện tiếng Anh bằng giọng nói hoặc tin nhắn và nhận góp ý trong lúc luyện. Bí chỗ nào, bạn cứ dùng tiếng Việt.</p>
       </header>
       <div class="live-tutor-grid">
         <section class="live-session" aria-labelledby="live-setup-title">
@@ -213,7 +213,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
           <p data-live-empty class="live-empty">Cuộc trò chuyện của bạn với gia sư sẽ hiện tại đây.</p>
           <form data-live-form class="live-text">
             <label for="live-message">Trò chuyện với gia sư bằng chữ (không cần mic)</label>
-            <textarea id="live-message" data-live-text data-enter-submit enterkeyhint="send" rows="3" lang="en-US" placeholder="Gõ tiếng Anh, hoặc nhập ý bằng tiếng Việt để được gợi ý…"
+            <textarea id="live-message" data-live-text data-enter-submit enterkeyhint="send" rows="3" placeholder="Gõ tiếng Anh. Bí thì trả lời hoặc hỏi nghĩa bằng tiếng Việt…"
               maxlength="500" autocomplete="off" spellcheck="true"></textarea>
             <button type="submit">Gửi</button>
           </form>
@@ -420,7 +420,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
     if (better) add('Tự nhiên hơn:', better, 'en');
     if (noteVi) add('Vì sao:', noteVi, 'vi');
     const listen = addButton(extra, 'Nghe', () => {
-      if (!speakEnglish(reply.replace(/\n+Please try again\.$/, ''))) listen.textContent = 'Thiết bị chưa có giọng đọc';
+      if (!speakBilingual(reply.replace(/\n+Please try again\.$/, ''))) listen.textContent = 'Thiết bị chưa có giọng đọc';
     });
     if (replyVi) {
       const translation = add('Nghĩa:', replyVi, 'vi');
@@ -561,6 +561,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
       showLine(current.tutorLine, appendTranscript(current.tutorLine.textContent, transcription.text), {
         language: transcription.languageCode,
       });
+      current.tutorLine.parentElement.querySelector('.live-extra').hidden = isVietnamese(current.tutorLine.textContent);
     }
     if (transcription.finished) finishTutorTranscript(current, !interrupted);
   }
@@ -755,7 +756,7 @@ export function renderLiveTutor(container, { openGuided } = {}) {
   // Keep the composer UI out of the AudioWorklet module scope.
   const expressionHelpReady = import('./expression-help.js').then(({ mountExpressionHelp }) => {
     if (!disposed) expressionHelp = mountExpressionHelp({
-      input, context: expressionContext, signal: availabilityRequest.signal,
+      input, auto: false, context: expressionContext, signal: availabilityRequest.signal,
       canUse: () => !disposed && !checkingAvailability && (!session || canSendText()),
     });
   }).catch(() => {});
@@ -780,9 +781,9 @@ export function renderLiveTutor(container, { openGuided } = {}) {
         ai = await learningAI;
         const answer = await ai.chatWithTutor(context, availabilityRequest.signal);
         if (disposed) return;
-        showLine(newLine('learner'), text);
+        showLine(newLine('learner'), text, { language: isVietnamese(text) ? 'vi' : 'en' });
         const tutorLine = newLine('tutor');
-        showLine(tutorLine, answer.reply);
+        showLine(tutorLine, answer.reply, { language: isVietnamese(answer.reply) ? 'vi' : 'en' });
         showTutorNotes(tutorLine.parentElement, answer);
         if (answer.kind === 'correction') logMistake({ wrong: text, right: answer.corrected, why: answer.noteVi });
         markStudied();

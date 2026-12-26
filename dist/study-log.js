@@ -112,6 +112,28 @@ export function importProgress(text) {
   return entries.length;
 }
 
+// A lone name such as "phở" does not make an English sentence Vietnamese.
+export function isVietnamese(text) {
+  const words = text.normalize('NFC').match(/\p{L}+/gu) ?? [];
+  const accented = words.filter(word => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(word));
+  return accented.length > words.length * 0.3;
+}
+
+// Tutor replies can hold both languages, so each sentence gets a matching voice.
+export function speakBilingual(text) {
+  const { speechSynthesis: synth, SpeechSynthesisUtterance: Utterance } = globalThis;
+  if (!synth || !Utterance) return false;
+  synth.cancel();
+  for (const sentence of text.match(/[^.!?\n]+[.!?]*["”’]?/g) ?? []) {
+    if (!/\p{L}/u.test(sentence)) continue;
+    const utterance = new Utterance(sentence.trim());
+    utterance.lang = isVietnamese(sentence) ? 'vi-VN' : 'en-US';
+    utterance.rate = 0.92;
+    synth.speak(utterance);
+  }
+  return true;
+}
+
 export function speakEnglish(text) {
   const { speechSynthesis: synth, SpeechSynthesisUtterance: Utterance } = globalThis;
   if (!synth || !Utterance) return false;

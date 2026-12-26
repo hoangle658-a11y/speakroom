@@ -108,7 +108,8 @@ function speakWithBrowser(text, view) {
   return true;
 }
 
-export function mountExpressionHelp({ input, context, signal, canUse = () => true, speak }) {
+// With auto off, drafts go straight through and help opens only from its button.
+export function mountExpressionHelp({ auto = true, input, context, signal, canUse = () => true, speak }) {
   const document = input.ownerDocument;
   const view = document.defaultView;
   const root = createElement(document, 'div', 'exp-help');
@@ -253,7 +254,7 @@ export function mountExpressionHelp({ input, context, signal, canUse = () => tru
 
   function needsHelp() {
     const value = draft();
-    return unresolvedTemplate() || isExpressionHelpRequest(value)
+    return unresolvedTemplate() || (auto && isExpressionHelpRequest(value))
       || (last?.mode === 'auto' && last.key === snapshot(value, editContext()) && last.result.kind !== 'answer');
   }
 
@@ -271,7 +272,7 @@ export function mountExpressionHelp({ input, context, signal, canUse = () => tru
       return true;
     }
     const value = draft();
-    if (!value) return false;
+    if (!auto || !value) return false;
     const details = editContext();
     const key = snapshot(value, details);
     if (last?.key === key && (last.mode === 'auto' || isExpressionHelpRequest(value))) {
@@ -295,7 +296,7 @@ export function mountExpressionHelp({ input, context, signal, canUse = () => tru
     last = undefined;
     root.removeAttribute('aria-busy');
     expand(false);
-    if (event.isComposing || !isExpressionHelpRequest(draft())) return;
+    if (!auto || event.isComposing || !isExpressionHelpRequest(draft())) return;
     timer = setTimeout(() => { if (current()) void intercept(); }, 850);
   }
 
